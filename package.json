@@ -4,17 +4,21 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@google/genai": "^2.23.0",
+    "@google/genai": "^3.7.0",
+    "@types/express": "^5.0.6",
+    "@types/ws": "^8.18.2",
     "axios": "^1.20.0",
     "axios-cookiejar-support": "^7.0.0",
     "cheerio": "^1.2.0",
     "docx": "^9.7.2",
+    "express": "^5.3.0",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
     "katex": "^0.18.9",
@@ -25,7 +29,9 @@
     "pptxgenjs": "^4.0.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "tough-cookie": "^6.0.2"
+    "tough-cookie": "^6.0.2",
+    "tsx": "^4.23.15",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

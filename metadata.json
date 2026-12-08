@@ -1,0 +1,6 @@
+{
+  "name": "UAJY AI - Universitas Atma Jaya Yogyakarta",
+  "description": "Autonomous Academic Agent and Live AI Workspace for Universitas Atma Jaya Yogyakarta (Kuliah Moodle, SIKMA, SIAKAD, and Artifacts).",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

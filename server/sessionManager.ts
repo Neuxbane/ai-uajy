@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CookieJar } from 'tough-cookie';
-import { UAJYScraper } from './uajyScraper.js';
+import { UAJYScraper } from './uajyScraper.ts';
 
 interface ActiveSession {
   username: string;

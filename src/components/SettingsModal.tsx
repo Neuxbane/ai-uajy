@@ -1,22 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import {
   X,
-  Shield,
   Check,
-  RotateCcw,
   Cpu,
   Volume2,
 } from 'lucide-react';
-import {
-  DEFAULT_SERVER_API_KEY,
-  LIVE_MODEL_NAME,
-  saveCustomApiKey,
-} from '../services/geminiLiveService';
+import { LIVE_MODEL_NAME } from '../services/geminiLiveService';
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSaveAndReconnect: (newApiKey: string, voiceName: string) => void;
+  onSaveAndReconnect: (voiceName: string) => void;
   currentVoice: string;
 }
 
@@ -26,14 +20,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveAndReconnect,
   currentVoice,
 }) => {
-  const [customKey, setCustomKey] = useState('');
   const [selectedVoice, setSelectedVoice] = useState(currentVoice || 'Zephyr');
   const [isSaved, setIsSaved] = useState(false);
 
   useEffect(() => {
-    if (isOpen && typeof window !== 'undefined') {
-      const stored = localStorage.getItem('uajy_custom_api_key') || '';
-      setCustomKey(stored);
+    if (isOpen) {
       setSelectedVoice(currentVoice || 'Zephyr');
       setIsSaved(false);
     }
@@ -42,20 +33,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   if (!isOpen) return null;
 
   const handleSaveAI = () => {
-    saveCustomApiKey(customKey);
     setIsSaved(true);
     setTimeout(() => {
-      onSaveAndReconnect(customKey || DEFAULT_SERVER_API_KEY, selectedVoice);
-      onClose();
-    }, 600);
-  };
-
-  const handleResetToDefaultAI = () => {
-    setCustomKey('');
-    saveCustomApiKey('');
-    setIsSaved(true);
-    setTimeout(() => {
-      onSaveAndReconnect(DEFAULT_SERVER_API_KEY, selectedVoice);
+      onSaveAndReconnect(selectedVoice);
       onClose();
     }, 600);
   };
@@ -136,40 +116,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">{v.desc}</p>
                 </button>
               ))}
-            </div>
-          </div>
-
-          {/* API Key Input */}
-          <div className="space-y-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Shield className="w-4 h-4 text-[#185ba8]" />
-              Kunci API Google Gemini (Opsional)
-            </label>
-            <p className="text-[11px] text-slate-500">
-              Secara bawaan sistem telah menggunakan kunci API internal UAJY. Anda dapat memasukkan
-              kunci pribadi Anda jika ingin batas kuota mandiri.
-            </p>
-            <input
-              type="password"
-              placeholder="Kunci API default server aktif (AIzaSy...)"
-              value={customKey}
-              onChange={(e) => setCustomKey(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#185ba8]"
-            />
-            <div className="flex items-center justify-between text-[11px] pt-1">
-              <span className="text-slate-500">
-                {customKey ? 'Menggunakan Kunci Pribadi' : 'Menggunakan Kunci Bawaan UAJY'}
-              </span>
-              {customKey && (
-                <button
-                  type="button"
-                  onClick={handleResetToDefaultAI}
-                  className="flex items-center gap-1 text-[#185ba8] hover:underline font-semibold cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  Kembalikan ke Kunci Default
-                </button>
-              )}
             </div>
           </div>
         </div>

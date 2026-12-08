@@ -9,10 +9,7 @@ import McpModal from './components/McpModal';
 import ReminderModal from './components/ReminderModal';
 import ArtifactsPanel, { type ArtifactTab } from './components/ArtifactsPanel';
 import type { QuizData } from './components/QuizRunner';
-import {
-  GeminiLiveService,
-  getEffectiveApiKey,
-} from './services/geminiLiveService';
+import { GeminiLiveService } from './services/geminiLiveService';
 import type {
   ConversationTurn,
   LiveAssistantStatus,
@@ -140,8 +137,8 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('UAJY_LOAD_QUIZ', handleLoadQuizEvt);
   }, [activeChatId]);
 
-  // Initialize and connect to Gemini Live WebSocket
-  const initGeminiLive = async (customApiKey?: string, voice = currentVoice) => {
+  // Initialize and connect to server-backed Gemini Live WebSocket
+  const initGeminiLive = async (voice = currentVoice) => {
     if (liveServiceRef.current) {
       liveServiceRef.current.disconnect();
     }
@@ -220,8 +217,7 @@ export const App: React.FC = () => {
     service.setStudentContext(student);
     liveServiceRef.current = service;
 
-    const keyToUse = customApiKey || getEffectiveApiKey();
-    await service.connect(keyToUse, voice);
+    await service.connect(voice);
   };
 
   useEffect(() => {
@@ -248,7 +244,7 @@ export const App: React.FC = () => {
     if (liveServiceRef.current) {
       liveServiceRef.current.setStudentContext(enrichedUser);
     }
-    initGeminiLive(undefined, currentVoice);
+    initGeminiLive(currentVoice);
     refreshChats(user.username);
   };
 
@@ -260,7 +256,7 @@ export const App: React.FC = () => {
     if (liveServiceRef.current) {
       liveServiceRef.current.setStudentContext(null);
     }
-    initGeminiLive(undefined, currentVoice);
+    initGeminiLive(currentVoice);
     refreshChats(undefined);
   };
 
@@ -469,9 +465,9 @@ export const App: React.FC = () => {
     liveServiceRef.current.setMicMuted(nextMute);
   };
 
-  const handleSaveSettingsAndReconnect = (newApiKey: string, voiceName: string) => {
+  const handleSaveSettingsAndReconnect = (voiceName: string) => {
     setCurrentVoice(voiceName);
-    initGeminiLive(newApiKey, voiceName);
+    initGeminiLive(voiceName);
   };
 
   const handleOpenBrowser = async (url: string) => {
@@ -556,7 +552,7 @@ export const App: React.FC = () => {
         onLoginSuccess={handleLoginSuccess}
       />
 
-      {/* Settings Modal (Gemini AI Model & API Key) */}
+      {/* Settings Modal (Gemini AI Model & Voice) */}
       <SettingsModal
         isOpen={isSettingsModalOpen}
         onClose={() => setIsSettingsModalOpen(false)}

@@ -1,13 +1,4 @@
-import {
-  GoogleGenAI,
-  LiveServerMessage,
-  MediaResolution,
-  Modality,
-  Session,
-  ThinkingLevel,
-  Type,
-} from '@google/genai';
-import type { FunctionDeclaration } from '@google/genai';
+import type { ToolFunctionDeclaration } from './toolTypes';
 import { GeminiAudioRecorder, GeminiAudioPlayer } from './geminiLiveAudio';
 import type { EnrichedCourseSchedule } from './scheduleMatcher';
 import { apiGateway } from './apiGateway';
@@ -18,27 +9,36 @@ import { reminderService } from './reminderService';
 import type { QuizData } from '../components/QuizRunner';
 import type { CanvasTab } from '../components/CanvasPanel';
 
-export const DEFAULT_SERVER_API_KEY = 'AIzaSyBphEklpG7VvYnRNdhG7G9lpzGuEkmFZlg';
 export const LIVE_MODEL_NAME = 'models/gemini-3.1-flash-live-preview';
 
-export function getEffectiveApiKey(): string {
-  if (typeof window !== 'undefined') {
-    const customKey = localStorage.getItem('uajy_custom_api_key');
-    if (customKey && customKey.trim().length > 0) {
-      return customKey.trim();
-    }
-  }
-  return DEFAULT_SERVER_API_KEY;
+interface LiveServerMessagePayload {
+  serverContent?: {
+    interrupted?: boolean;
+    turnComplete?: boolean;
+    interimInputTranscription?: { text?: string };
+    inputTranscription?: { text?: string };
+    outputTranscription?: { text?: string };
+    modelTurn?: {
+      parts?: Array<{
+        text?: string;
+        inlineData?: { data?: string; mimeType?: string };
+      }>;
+    };
+  };
+  toolCall?: {
+    functionCalls?: Array<{
+      id?: string;
+      name?: string;
+      args?: Record<string, unknown>;
+    }>;
+  };
 }
 
-export function saveCustomApiKey(key: string): void {
-  if (typeof window !== 'undefined') {
-    if (!key || key.trim() === '') {
-      localStorage.removeItem('uajy_custom_api_key');
-    } else {
-      localStorage.setItem('uajy_custom_api_key', key.trim());
-    }
-  }
+interface ProxyServerEvent {
+  type: 'open' | 'serverMessage' | 'error' | 'close';
+  message?: LiveServerMessagePayload | string;
+  reason?: string;
+  code?: number;
 }
 
 export type LiveAssistantStatus =
@@ -84,25 +84,25 @@ export interface LiveAssistantCallbacks {
 }
 
 // Agentic Artifacts & Workspace Tool Declarations (Academic portal tools are dynamically discovered via MCP)
-const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
+const AGENTIC_TOOL_DECLARATIONS: ToolFunctionDeclaration[] = [
   {
     name: 'createFile',
     description:
       'Membuat berkas baru di dalam Artifacts (File Manager) sesi chat saat ini. Membuat berkas .html akan otomatis menjadi Single Page Application (SPA), membuat .quiz.json akan otomatis menjadi Kuis Interaktif, membuat .url akan menjadi pintasan browser, dan membuat .tex/.md akan menjadi dokumen terformat.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         path: {
-          type: Type.STRING,
+          type: 'STRING',
           description:
             'Nama atau path relatif berkas (contoh: "index.html", "calculator.html", "tugas.quiz.json", "laporan.tex", "catatan.md", "kuliah.url")',
         },
         content: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Isi teks atau kode lengkap yang akan ditulis ke dalam berkas',
         },
         description: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Penjelasan singkat isi berkas untuk judul artifact',
         },
       },
@@ -114,18 +114,18 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Membaca isi berkas dari Artifacts sesi chat dengan penomoran baris dan dukungan slice [startLine, endLine]. Jika berkas panjang, sistem akan membatasi tampilan dan memberitahukan status pemotongan (truncation-aware).',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         path: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama atau path berkas yang ingin dibaca (contoh: "index.html", "laporan.tex")',
         },
         startLine: {
-          type: Type.INTEGER,
+          type: 'INTEGER',
           description: 'Nomor baris awal pembacaan (1-indexed, default: 1)',
         },
         endLine: {
-          type: Type.INTEGER,
+          type: 'INTEGER',
           description: 'Nomor baris akhir pembacaan (inklusif)',
         },
       },
@@ -137,18 +137,18 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Mengedit berkas yang sudah ada di Artifacts dengan mengganti blok karakter targetContent yang tepat dengan replacementContent (operasi presisi baris per baris).',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         path: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama berkas yang akan dimodifikasi',
         },
         targetContent: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Teks persis yang ingin diganti di dalam berkas',
         },
         replacementContent: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Teks baru pengganti',
         },
       },
@@ -159,10 +159,10 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     name: 'deleteFile',
     description: 'Menghapus berkas dari Artifacts sesi chat.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         path: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama atau path berkas yang ingin dihapus',
         },
       },
@@ -173,14 +173,14 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     name: 'moveFile',
     description: 'Memindahkan atau mengubah nama (rename) berkas di Artifacts.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         sourcePath: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama berkas asal saat ini',
         },
         targetPath: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama baru atau path tujuan',
         },
       },
@@ -192,10 +192,10 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Melihat daftar seluruh berkas dan folder yang ada di Artifacts sesi chat saat ini (ukuran, jenis, dan tanggal pembaruan).',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         pathPrefix: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Filter opsional awalan nama berkas/folder',
         },
       },
@@ -206,10 +206,10 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Membuka dan menampilkan berkas tertentu pada tab View Artifacts (menjalankan SPA, meluncurkan kuis, membuka browser bookmark, atau menampilkan dokumen).',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         path: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama berkas artifact yang ingin dibuka di layar',
         },
       },
@@ -221,14 +221,14 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Mengonversi berkas dokumen pada Artifacts sesi chat di browser: PDF/DOCX/PPT/PPTX/XLSX ke LaTeX & gambar, atau LaTeX/NXMD ke PPTX/PDF/DOCX.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         path: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama berkas sumber di Artifacts (contoh: "materi.pdf", "slide.ppt", "slide.pptx", "data.xlsx", "draft.docx", "laporan.tex")',
         },
         targetFormat: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Format tujuan: "latex", "pptx", "pdf", atau "docx"',
         },
       },
@@ -240,10 +240,10 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Membuat dan mengunduh berkas arsip .zip dari seluruh atau sebagian berkas di Artifacts sesi chat.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         archiveName: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama berkas zip yang dihasilkan (contoh: "tugas_akhir.zip")',
         },
       },
@@ -254,10 +254,10 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Memeriksa dan menganalisis berkas gambar pada Artifacts (termasuk gambar yang diekstrak dari dokumen PDF/DOCX/PPTX pada subfolder images/).',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         path: {
-          type: Type.STRING,
+          type: 'STRING',
           description:
             'Nama atau path berkas gambar (contoh: "images/image_1.png", ".Tugas3_extracted/images/image_1.png", atau "diagram.png")',
         },
@@ -270,10 +270,10 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Mengatur timer pengingat (reminder) selama durasi detik tertentu (contoh: 10, 30, 60, 300). Fungsi ini tidak memblokir antarmuka, melainkan mengevaluasi kesiapan kembali dan menjadwalkan notifikasi latar belakang.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
-        seconds: { type: Type.INTEGER, description: 'Jumlah detik tunggu/pengingat' },
-        reason: { type: Type.STRING, description: 'Alasan atau isi pengingat' },
+        seconds: { type: 'INTEGER', description: 'Jumlah detik tunggu/pengingat' },
+        reason: { type: 'STRING', description: 'Alasan atau isi pengingat' },
       },
       required: ['seconds'],
     },
@@ -283,13 +283,13 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Mengatur pengingat waktu hingga jam atau tanggal tertentu (contoh: "17:30", "18:00:00", atau ISO datetime "2026-09-24T18:00:00"). Fungsi mengevaluasi kesiapan kembali dan menjadwalkan timer latar belakang.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         targetTime: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Waktu target pengingat (contoh: "17:30", "18:00", atau ISO datetime)',
         },
-        reason: { type: Type.STRING, description: 'Pesan pengingat' },
+        reason: { type: 'STRING', description: 'Pesan pengingat' },
       },
       required: ['targetTime'],
     },
@@ -299,23 +299,23 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description:
       'Mengunduh berkas materi perkuliahan (PPTX, PDF, DOCX, dsb.) langsung dari portal Kuliah UAJY (Moodle) atau URL eksternal ke dalam File Manager (Artifacts) sesi chat. Mendukung pengunduhan berkas tunggal (url, fileName) ataupun banyak berkas sekaligus (batch resources: [{ url, fileName }]). Berkas yang diunduh otomatis dianalisis dan diekstrak menjadi NXMD serta aset gambar sehingga Anda dapat langsung membaca isinya menggunakan viewFile atau memeriksa gambar dengan inspectImage.',
     parameters: {
-      type: Type.OBJECT,
+      type: 'OBJECT',
       properties: {
         url: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'URL berkas/materi untuk unduhan tunggal (contoh: URL Moodle resource atau pluginfile)',
         },
         fileName: {
-          type: Type.STRING,
+          type: 'STRING',
           description: 'Nama berkas penyimpanan opsional (contoh: "Pertemuan_01_Intro.pptx")',
         },
         resources: {
-          type: Type.ARRAY,
+          type: 'ARRAY',
           items: {
-            type: Type.OBJECT,
+            type: 'OBJECT',
             properties: {
-              url: { type: Type.STRING, description: 'URL resource materi' },
-              fileName: { type: Type.STRING, description: 'Nama berkas tujuan' },
+              url: { type: 'STRING', description: 'URL resource materi' },
+              fileName: { type: 'STRING', description: 'Nama berkas tujuan' },
             },
             required: ['url'],
           },
@@ -327,7 +327,8 @@ const AGENTIC_TOOL_DECLARATIONS: FunctionDeclaration[] = [
 ];
 
 export class GeminiLiveService {
-  private session: Session | null = null;
+  private ws: WebSocket | null = null;
+  private isSessionOpen = false;
   private recorder: GeminiAudioRecorder | null = null;
   private player: GeminiAudioPlayer | null = null;
   private callbacks: LiveAssistantCallbacks;
@@ -388,14 +389,23 @@ ${courseLines}
 ${scheduleLines}`;
   }
 
+  private sendWsMessage(payload: Record<string, unknown>): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    this.ws.send(JSON.stringify(payload));
+    return true;
+  }
+
   public setStudentContext(context: StudentContext | null) {
     const prevUsername = this.studentContext?.username;
     this.studentContext = context;
 
     // If connected and user context changed, update live session context
-    if (this.session && context && context.username !== prevUsername) {
+    if (this.isSessionOpen && context && context.username !== prevUsername) {
       try {
-        this.session.sendClientContent({
+        this.sendWsMessage({
+          type: 'clientContent',
           turns: [
             {
               role: 'user',
@@ -415,7 +425,7 @@ ${scheduleLines}`;
   }
 
   public isConnected(): boolean {
-    return !!this.session;
+    return this.isSessionOpen && !!this.ws && this.ws.readyState === WebSocket.OPEN;
   }
 
   public getMicMuted(): boolean {
@@ -426,24 +436,20 @@ ${scheduleLines}`;
     this.isMicMuted = muted;
     if (muted) {
       this.recorder?.stop();
-      if (this.session) {
+      if (this.isConnected()) {
         this.callbacks.onStatusChange('connected');
       }
-    } else if (this.session) {
+    } else if (this.isConnected()) {
       this.startAudioInput();
     }
   }
 
-  public async connect(customApiKey?: string, voiceName = 'Zephyr'): Promise<void> {
-    if (this.session || this.isConnecting) return;
+  public async connect(voiceName = 'Zephyr'): Promise<void> {
+    if (this.isConnected() || this.isConnecting) return;
     this.isConnecting = true;
     this.callbacks.onStatusChange('connecting');
 
     try {
-      const apiKey = customApiKey || getEffectiveApiKey();
-      const ai = new GoogleGenAI({ apiKey });
-      const model = LIVE_MODEL_NAME;
-
       this.player = new GeminiAudioPlayer((vol) => {
         this.callbacks.onOutputVolume?.(vol);
         if (vol > 0.05) {
@@ -543,56 +549,88 @@ ${studentStatusText}
         return true;
       });
 
-      const config = {
-        responseModalities: [Modality.AUDIO],
-        mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
-        temperature: 0.3,
-        thinkingConfig: {
-          thinkingLevel: ThinkingLevel.MINIMAL,
-        },
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: {
-              voiceName: voiceName || 'Zephyr',
-            },
-          },
-        },
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        systemInstruction: {
-          parts: [{ text: systemPrompt }],
-        },
-        tools: [{ functionDeclarations: activeToolDeclarations }],
-      };
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/api/gemini/live`;
 
-      this.session = await ai.live.connect({
-        model,
-        callbacks: {
-          onopen: () => {
+      await new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(wsUrl);
+        this.ws = ws;
+        let settled = false;
+
+        const finishResolve = () => {
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
+        };
+
+        const finishReject = (err: Error) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        };
+
+        ws.onopen = () => {
+          ws.send(
+            JSON.stringify({
+              type: 'setup',
+              voiceName: voiceName || 'Zephyr',
+              systemPrompt,
+              functionDeclarations: activeToolDeclarations,
+            })
+          );
+        };
+
+        ws.onmessage = (event) => {
+          let payload: ProxyServerEvent;
+          try {
+            payload = JSON.parse(String(event.data)) as ProxyServerEvent;
+          } catch {
+            return;
+          }
+
+          if (payload.type === 'open') {
+            this.isSessionOpen = true;
             this.isConnecting = false;
             this.callbacks.onStatusChange('connected');
             if (!this.isMicMuted) {
               this.startAudioInput();
             }
-          },
-          onmessage: (message: LiveServerMessage) => {
-            this.handleServerMessage(message);
-          },
-          onerror: (e: unknown) => {
-            console.error('Gemini Live WebSocket error:', e);
-            const msg = (e as { message?: string })?.message || 'Koneksi Gemini Live mengalami gangguan';
+            finishResolve();
+          } else if (payload.type === 'serverMessage' && payload.message && typeof payload.message === 'object') {
+            this.handleServerMessage(payload.message);
+          } else if (payload.type === 'error') {
+            const msg =
+              typeof payload.message === 'string'
+                ? payload.message
+                : 'Koneksi Gemini Live mengalami gangguan';
             this.callbacks.onError(msg);
             this.disconnect();
-          },
-          onclose: (e: { reason?: string }) => {
-            console.log('Gemini Live session closed:', e?.reason);
+            finishReject(new Error(msg));
+          } else if (payload.type === 'close') {
             this.disconnect();
-          },
-        },
-        config,
+            finishResolve();
+          }
+        };
+
+        ws.onerror = () => {
+          const msg = 'Koneksi WebSocket ke server Gemini Live mengalami gangguan';
+          this.callbacks.onError(msg);
+          this.disconnect();
+          finishReject(new Error(msg));
+        };
+
+        ws.onclose = () => {
+          if (this.ws === ws) {
+            this.disconnect();
+          }
+          finishResolve();
+        };
       });
     } catch (err: unknown) {
       this.isConnecting = false;
+      this.isSessionOpen = false;
       const msg = err instanceof Error ? err.message : String(err);
       this.callbacks.onError(`Gagal terhubung ke Gemini Live: ${msg}`);
       this.callbacks.onStatusChange('disconnected');
@@ -608,8 +646,9 @@ ${studentStatusText}
       }
       await this.recorder.start({
         onAudioData: (base64Chunk: string) => {
-          if (this.session && !this.isMicMuted) {
-            this.session.sendRealtimeInput({
+          if (this.isConnected() && !this.isMicMuted) {
+            this.sendWsMessage({
+              type: 'realtimeInput',
               audio: {
                 mimeType: 'audio/pcm;rate=16000',
                 data: base64Chunk,
@@ -633,7 +672,7 @@ ${studentStatusText}
     }
   }
 
-  private async handleServerMessage(message: LiveServerMessage): Promise<void> {
+  private async handleServerMessage(message: LiveServerMessagePayload): Promise<void> {
     // 1. Interruption (Barge-in)
     if (message.serverContent?.interrupted) {
       this.player?.interrupt();
@@ -712,8 +751,11 @@ ${studentStatusText}
         });
       }
 
-      if (this.session && functionResponses.length > 0) {
-        this.session.sendToolResponse({ functionResponses });
+      if (this.isConnected() && functionResponses.length > 0) {
+        this.sendWsMessage({
+          type: 'toolResponse',
+          functionResponses,
+        });
       }
       return;
     }
@@ -1415,7 +1457,7 @@ ${studentStatusText}
   }
 
   public sendTextPrompt(text: string): void {
-    if (!this.session) {
+    if (!this.isConnected()) {
       this.callbacks.onError('Belum terhubung ke Gemini Live WebSocket');
       return;
     }
@@ -1443,7 +1485,8 @@ ${studentStatusText}
 
     this.callbacks.onStatusChange('thinking');
 
-    this.session.sendClientContent({
+    this.sendWsMessage({
+      type: 'clientContent',
       turns: [
         {
           role: 'user',
@@ -1463,12 +1506,18 @@ ${studentStatusText}
       this.player.close();
       this.player = null;
     }
-    if (this.session) {
+    if (this.ws) {
+      const socket = this.ws;
+      this.ws = null;
       try {
-        this.session.close();
-      } catch {}
-      this.session = null;
+        if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
+          socket.close();
+        }
+      } catch {
+        // Ignore close errors
+      }
     }
+    this.isSessionOpen = false;
     this.isConnecting = false;
     this.callbacks.onStatusChange('disconnected');
     this.callbacks.onInputVolume?.(0);

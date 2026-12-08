@@ -8,8 +8,7 @@
  * 4. User-provided custom API / MCP endpoints with activation toggle, edit, and deletion
  */
 
-import { Type } from '@google/genai';
-import type { FunctionDeclaration } from '@google/genai';
+import type { ToolFunctionDeclaration, ToolSchemaType } from './toolTypes';
 
 export interface UserCredentials {
   username: string;
@@ -994,8 +993,8 @@ class ApiGatewayService {
   }
 
   // --- INITIALIZE ACTIVE SCHEMAS AND DISCOVER ALL TOOLS ---
-  public async initializeAllTools(): Promise<FunctionDeclaration[]> {
-    const declarations: FunctionDeclaration[] = [];
+  public async initializeAllTools(): Promise<ToolFunctionDeclaration[]> {
+    const declarations: ToolFunctionDeclaration[] = [];
     this.discoveredEndpoints = [];
 
     const activeEndpoints = this.getMcpEndpoints().filter((e) => e.enabled);
@@ -1023,7 +1022,7 @@ class ApiGatewayService {
     return declarations;
   }
 
-  private convertToFunctionDeclaration(ep: DiscoveredEndpoint): FunctionDeclaration | null {
+  private convertToFunctionDeclaration(ep: DiscoveredEndpoint): ToolFunctionDeclaration | null {
     if (
       ep.path === '/login' ||
       ep.path === '/logout' ||
@@ -1043,17 +1042,17 @@ class ApiGatewayService {
               .replace(/[^a-zA-Z0-9]/g, '') || ep.name
           }`;
 
-    const properties: Record<string, { type: Type; description: string }> = {};
+    const properties: Record<string, { type: ToolSchemaType; description: string }> = {};
     const required: string[] = [];
 
     if (ep.paramsSchema && typeof ep.paramsSchema === 'object') {
       for (const [key, prop] of Object.entries(ep.paramsSchema)) {
         const p = prop as { type?: string; description?: string; required?: boolean };
-        let paramType = Type.STRING;
-        if (p.type === 'integer' || p.type === 'number') paramType = Type.INTEGER;
-        else if (p.type === 'boolean') paramType = Type.BOOLEAN;
-        else if (p.type === 'array') paramType = Type.ARRAY;
-        else if (p.type === 'object') paramType = Type.OBJECT;
+        let paramType: ToolSchemaType = 'STRING';
+        if (p.type === 'integer' || p.type === 'number') paramType = 'INTEGER';
+        else if (p.type === 'boolean') paramType = 'BOOLEAN';
+        else if (p.type === 'array') paramType = 'ARRAY';
+        else if (p.type === 'object') paramType = 'OBJECT';
 
         properties[key] = {
           type: paramType,
@@ -1070,7 +1069,7 @@ class ApiGatewayService {
       name: functionName,
       description: `[${ep.apiName}] ${ep.description} (Endpoint: ${ep.path}, Method: ${ep.method})`,
       parameters: {
-        type: Type.OBJECT,
+        type: 'OBJECT',
         properties,
         ...(required.length > 0 ? { required } : {}),
       },
