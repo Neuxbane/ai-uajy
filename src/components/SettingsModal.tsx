@@ -66,7 +66,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <div>
               <h2 className="font-semibold text-[15px] text-slate-900 tracking-tight">
-                Pengaturan AI &amp; Suara
+                Pengaturan Suara AI
               </h2>
               <p className="text-xs text-slate-500">
                 Sesuaikan karakter suara respons Gemini Live
@@ -141,11 +141,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Informational Server API Key Guide Link */}
+          {/* Informational API Key Guide Link */}
           {onOpenApiKeyGuide && (
             <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-3">
               <p className="text-xs text-slate-500">
-                Kunci API dikelola secara terpusat di sisi server.
+                Belum punya kunci? Ikuti panduan singkat pembuatan API Key.
               </p>
               <button
                 type="button"

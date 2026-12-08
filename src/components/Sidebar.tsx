@@ -11,6 +11,7 @@ import {
   Layers,
   Bell,
   Volume2,
+  KeyRound,
 } from 'lucide-react';
 import type { StudentContext } from '../services/geminiLiveService';
 import type { DBChat } from '../services/db';
@@ -22,6 +23,7 @@ interface SidebarProps {
   onOpenLogin: () => void;
   onLogout: () => void;
   onOpenSettings: () => void;
+  onOpenApiKey?: () => void;
   onOpenSchedule?: () => void;
   onOpenMcp?: () => void;
   onOpenReminders?: () => void;
@@ -73,6 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenLogin,
   onLogout,
   onOpenSettings,
+  onOpenApiKey,
   onOpenSchedule,
   onOpenMcp,
   onOpenReminders,
@@ -221,6 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <button
               type="button"
+              data-tour="sidebar-settings"
               onClick={onOpenSettings}
               className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 bg-white/80 hover:bg-white border border-slate-200/70 transition-colors cursor-pointer whitespace-nowrap"
             >
@@ -313,6 +317,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <Settings className="w-3.5 h-3.5 text-slate-400" />
                         <span>Pengaturan Suara AI</span>
                       </button>
+
+                      {onOpenApiKey && (
+                        <button
+                          type="button"
+                          data-tour="sidebar-apikey"
+                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-slate-700 hover:bg-slate-100/80 text-left transition-colors cursor-pointer font-medium"
+                          onClick={() => {
+                            setIsAccountMenuOpen(false);
+                            onOpenApiKey();
+                          }}
+                        >
+                          <KeyRound className="w-3.5 h-3.5 text-[#185ba8]" />
+                          <span>Pengaturan API Key</span>
+                        </button>
+                      )}
                     </div>
 
                     <div className="border-t border-slate-100 pt-1 px-1">

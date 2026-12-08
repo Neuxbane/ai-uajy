@@ -11,6 +11,23 @@ import type { CanvasTab } from '../components/CanvasPanel';
 
 export const LIVE_MODEL_NAME = 'models/gemini-3.1-flash-live-preview';
 
+const GEMINI_API_KEY_STORAGE = 'uajy_gemini_api_key';
+
+export function getSavedGeminiApiKey(): string {
+  if (typeof window === 'undefined') return '';
+  return (localStorage.getItem(GEMINI_API_KEY_STORAGE) || '').trim();
+}
+
+export function saveGeminiApiKey(apiKey: string): void {
+  if (typeof window === 'undefined') return;
+  const trimmed = apiKey.trim();
+  if (trimmed) {
+    localStorage.setItem(GEMINI_API_KEY_STORAGE, trimmed);
+  } else {
+    localStorage.removeItem(GEMINI_API_KEY_STORAGE);
+  }
+}
+
 interface LiveServerMessagePayload {
   serverContent?: {
     interrupted?: boolean;
@@ -583,6 +600,7 @@ ${studentStatusText}
           ws.send(
             JSON.stringify({
               type: 'setup',
+              apiKey: getSavedGeminiApiKey() || undefined,
               voiceName: voiceName || 'Zephyr',
               systemPrompt,
               functionDeclarations: activeToolDeclarations,

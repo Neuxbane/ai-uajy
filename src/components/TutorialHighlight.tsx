@@ -20,7 +20,13 @@ import {
   BookOpen,
   Volume2,
   Layers,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
+import {
+  getSavedGeminiApiKey,
+  saveGeminiApiKey,
+} from '../services/geminiLiveService';
 
 export type TutorialStepId =
   | 'composer'
@@ -132,9 +138,10 @@ const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'api-key-guide',
     title: 'Cara Mendapatkan & Memasang Gemini API Key',
-    subtitle: 'Langkah 5 · Konfigurasi Server',
+    subtitle: 'Langkah 5 · Setup di Browser',
     description:
-      'Demi keamanan seluruh pengguna, kunci Gemini API disimpan dan dijalankan sepenuhnya di sisi server melalui variabel lingkungan GEMINI_API_KEY (bukan di browser).',
+      'Setiap pengguna menggunakan Gemini API Key masing-masing yang disimpan secara lokal di browser (localStorage), sehingga server tidak menyimpan API Key Anda.',
+    targets: ['sidebar-settings'],
     icon: <KeyRound className="w-4 h-4 text-[#185ba8]" />,
     isApiKeyGuide: true,
   },
@@ -189,6 +196,8 @@ export const TutorialHighlight: React.FC<TutorialHighlightProps> = ({
   const [stepIndex, setStepIndex] = useState<number>(initialStep);
   const [toolsPreview, setToolsPreview] = useState<ToolsPreviewMode>('settings');
   const [rect, setRect] = useState<SpotlightRect | null>(null);
+  const [apiKeyInput, setApiKeyInput] = useState<string>('');
+  const [showApiKey, setShowApiKey] = useState<boolean>(false);
   const [viewport, setViewport] = useState<{ width: number; height: number }>(() => ({
     width: typeof window !== 'undefined' ? window.innerWidth : 1280,
     height: typeof window !== 'undefined' ? window.innerHeight : 720,
@@ -202,6 +211,8 @@ export const TutorialHighlight: React.FC<TutorialHighlightProps> = ({
       const clamped = Math.max(0, Math.min(initialStep, TUTORIAL_STEPS.length - 1));
       setStepIndex(clamped);
       setToolsPreview('settings');
+      setApiKeyInput(getSavedGeminiApiKey());
+      setShowApiKey(false);
     }
   }, [isOpen, initialStep]);
 
@@ -520,7 +531,7 @@ export const TutorialHighlight: React.FC<TutorialHighlightProps> = ({
           </ul>
         )}
 
-        {/* Dedicated Server Gemini API Key Guide */}
+        {/* Dedicated Client-Side Gemini API Key Guide */}
         {currentStep.isApiKeyGuide && (
           <div className="space-y-2.5">
             {isServerConfigured !== null && isServerConfigured !== undefined && (
@@ -532,8 +543,8 @@ export const TutorialHighlight: React.FC<TutorialHighlightProps> = ({
                 }`}
               >
                 {isServerConfigured
-                  ? 'Status server: GEMINI_API_KEY sudah terdeteksi dan siap digunakan.'
-                  : 'Status server: GEMINI_API_KEY belum terdeteksi di environment server.'}
+                  ? 'Status: Gemini API Key sudah terpasang di browser dan siap digunakan.'
+                  : 'Status: Gemini API Key belum diisi di browser Anda.'}
               </div>
             )}
 
@@ -571,26 +582,45 @@ export const TutorialHighlight: React.FC<TutorialHighlightProps> = ({
                 </p>
               </li>
 
-              <li className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/70">
+              <li className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/70 space-y-2">
                 <p className="text-xs font-semibold text-slate-900">
-                  03. Pasang sebagai Environment Variable Server
+                  03. Isi Gemini API Key Anda (Disimpan di Browser)
                 </p>
-                <div className="text-xs text-slate-600 mt-1 space-y-1.5 leading-relaxed">
-                  <p>
-                    <span className="font-medium text-slate-800">Di AI Studio:</span> Buka panel{' '}
-                    <span className="font-semibold text-slate-800">Settings &gt; Secrets</span> dan atur nilai{' '}
-                    <code className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-800">
-                      GEMINI_API_KEY
-                    </code>
-                    .
-                  </p>
-                  <p>
-                    <span className="font-medium text-slate-800">Di Docker / Server Mandiri:</span> Tambahkan{' '}
-                    <code className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-800">
-                      GEMINI_API_KEY=kunci_anda
-                    </code>{' '}
-                    pada file <code className="font-mono text-[11px]">.env</code> server lalu jalankan ulang container.
-                  </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Tempelkan API Key Anda langsung di bawah ini atau melalui menu{' '}
+                  <span className="font-semibold text-slate-800">Pengaturan API Key</span> di akun sidebar. Kunci disimpan di <code className="font-mono text-[11px]">localStorage</code> browser Anda dan tidak pernah disimpan di server.
+                </p>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type={showApiKey ? 'text' : 'password'}
+                      value={apiKeyInput}
+                      onChange={(e) => setApiKeyInput(e.target.value)}
+                      placeholder="Tempel Gemini API Key (AIzaSy...)"
+                      autoComplete="off"
+                      className="w-full pl-3 pr-9 py-2 text-xs font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#185ba8]/25 focus:border-[#185ba8]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKey((v) => !v)}
+                      aria-label={showApiKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      saveGeminiApiKey(apiKeyInput);
+                      onRetryConnect?.();
+                      onClose();
+                    }}
+                    disabled={!apiKeyInput.trim()}
+                    className="px-3.5 py-2 text-xs font-semibold text-white bg-[#185ba8] hover:bg-[#134a8a] disabled:opacity-45 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Simpan &amp; Aktifkan
+                  </button>
                 </div>
               </li>
 
@@ -599,7 +629,7 @@ export const TutorialHighlight: React.FC<TutorialHighlightProps> = ({
                   04. Hubungkan Ulang Sesi Live
                 </p>
                 <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Setelah server memuat kunci tersebut, klik tombol{' '}
+                  Setelah kunci API tersimpan di browser, klik tombol{' '}
                   <span className="font-semibold text-slate-800">Hubungkan Ulang</span> di bawah agar asisten langsung aktif.
                 </p>
               </li>

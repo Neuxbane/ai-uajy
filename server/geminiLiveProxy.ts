@@ -30,6 +30,7 @@ interface RawFunctionDeclaration {
 
 interface ClientLiveMessage {
   type: 'setup' | 'realtimeInput' | 'clientContent' | 'toolResponse';
+  apiKey?: unknown;
   voiceName?: unknown;
   systemPrompt?: unknown;
   functionDeclarations?: unknown;
@@ -218,7 +219,8 @@ export function attachGeminiLiveWebSocket(httpServer: http.Server): WebSocketSer
           isSetupStarted = true;
 
           try {
-            const liveAi = getGeminiLiveClient();
+            const clientApiKey = typeof msg.apiKey === 'string' ? msg.apiKey : undefined;
+            const liveAi = getGeminiLiveClient(clientApiKey);
             const voiceName = sanitizeVoiceName(msg.voiceName);
             const systemPrompt =
               typeof msg.systemPrompt === 'string' ? msg.systemPrompt.slice(0, 100000) : '';

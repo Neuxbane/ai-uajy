@@ -4,6 +4,7 @@ import Sidebar from './components/Sidebar';
 import ChatCenter, { type LiveConnectionError } from './components/ChatCenter';
 import LoginModal from './components/LoginModal';
 import SettingsModal from './components/SettingsModal';
+import ApiKeyModal from './components/ApiKeyModal';
 import ScheduleModal from './components/ScheduleModal';
 import McpModal from './components/McpModal';
 import ReminderModal from './components/ReminderModal';
@@ -14,7 +15,7 @@ import TutorialHighlight, {
   type ToolsPreviewMode,
 } from './components/TutorialHighlight';
 import type { QuizData } from './components/QuizRunner';
-import { GeminiLiveService } from './services/geminiLiveService';
+import { GeminiLiveService, getSavedGeminiApiKey } from './services/geminiLiveService';
 import type {
   ConversationTurn,
   LiveAssistantStatus,
@@ -31,9 +32,9 @@ function formatLiveError(rawMsg: string, code?: LiveErrorCode): LiveConnectionEr
   if (code === 'MISSING_API_KEY' || lower.includes('gemini_api_key')) {
     return {
       code: 'MISSING_API_KEY',
-      title: 'Kunci API Gemini Server Belum Terpasang',
+      title: 'Kunci API Gemini Belum Diatur',
       message:
-        'Server belum menemukan konfigurasi GEMINI_API_KEY. Buka panduan singkat untuk membuat kunci di Google AI Studio dan memasangnya di Settings > Secrets atau file .env server.',
+        'Silakan masukkan Gemini API Key Anda di menu Pengaturan API Key (disimpan lokal di browser Anda dan dikirim ke server tiap sesi).',
       timestamp: Date.now(),
     };
   }
@@ -86,6 +87,7 @@ export const App: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
+  const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState<boolean>(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState<boolean>(false);
   const [isMcpModalOpen, setIsMcpModalOpen] = useState<boolean>(false);
   const [isReminderModalOpen, setIsReminderModalOpen] = useState<boolean>(false);
@@ -156,7 +158,7 @@ export const App: React.FC = () => {
       const res = await fetch('/api/gemini/config');
       if (!res.ok) return null;
       const data = (await res.json()) as { configured?: boolean };
-      const configured = Boolean(data.configured);
+      const configured = Boolean(data.configured) || Boolean(getSavedGeminiApiKey());
       setIsServerConfigured(configured);
       return configured;
     } catch {
@@ -402,8 +404,14 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    checkServerConfig();
-    initGeminiLive();
+    checkServerConfig().then((configured) => {
+      if (configured === false) {
+        setTutorialInitialStep(API_KEY_TUTORIAL_STEP_INDEX);
+        setIsTutorialOpen(true);
+      } else {
+        initGeminiLive();
+      }
+    });
     return () => {
       liveServiceRef.current?.disconnect();
     };
@@ -691,6 +699,7 @@ export const App: React.FC = () => {
           onOpenLogin={() => setIsLoginModalOpen(true)}
           onLogout={handleLogout}
           onOpenSettings={() => setIsSettingsModalOpen(true)}
+          onOpenApiKey={() => setIsApiKeyModalOpen(true)}
           onOpenSchedule={() => setIsScheduleModalOpen(true)}
           onOpenMcp={() => setIsMcpModalOpen(true)}
           onOpenReminders={() => setIsReminderModalOpen(true)}
@@ -765,13 +774,25 @@ export const App: React.FC = () => {
         onLoginSuccess={handleLoginSuccess}
       />
 
-      {/* Settings Modal (Gemini AI Model & Voice) */}
+      {/* Settings Modal (Voice Only) */}
       <SettingsModal
         isOpen={isSettingsModalOpen}
         onClose={() => setIsSettingsModalOpen(false)}
         onSaveAndReconnect={handleSaveSettingsAndReconnect}
         onOpenApiKeyGuide={() => handleOpenTutorial(API_KEY_TUTORIAL_STEP_INDEX)}
         currentVoice={currentVoice}
+      />
+
+      {/* Dedicated Browser Gemini API Key Modal */}
+      <ApiKeyModal
+        isOpen={isApiKeyModalOpen}
+        onClose={() => setIsApiKeyModalOpen(false)}
+        onSaveAndReconnect={() => {
+          setLiveError(null);
+          checkServerConfig();
+          initGeminiLive(currentVoice);
+        }}
+        onOpenApiKeyGuide={() => handleOpenTutorial(API_KEY_TUTORIAL_STEP_INDEX)}
       />
 
       {/* Dedicated MCP Endpoints & Tools Modal */}
