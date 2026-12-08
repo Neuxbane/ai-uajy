@@ -40,64 +40,64 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setIsLoading(true);
 
     try {
-      setStatusStep('Mengautentikasi ke 3 portal UAJY (Kuliah, SIKMA, SIAKAD)...');
-      
+      setStatusStep('Mengautentikasi ke endpoint MCP aktif...');
+
       const loginOutcomes = await apiGateway.loginAll(username, password);
 
-      if (!loginOutcomes.kuliah && !loginOutcomes.siakad && !loginOutcomes.sikma) {
+      if (loginOutcomes.succeededIds.length === 0) {
         throw new Error(
-          'Login gagal pada seluruh portal UAJY. Periksa kembali NPM dan Password SITAS Anda.'
+          'Login gagal pada seluruh endpoint MCP aktif. Periksa kembali NPM, Password, dan daftar endpoint di panel Alat MCP.'
         );
       }
-
-      setStatusStep('Sinkronisasi mata kuliah dan tugas dari Kuliah Moodle API...');
 
       // Save credentials in browser storage if checked
       if (savePassword) {
         apiGateway.saveCredentials(username, password);
       }
 
-      // Fetch real courses list from Kuliah API
-      const coursesRes = await apiGateway.makeRequest<{
-        total: number;
-        courses: Array<{ id: number; fullName: string; shortName: string; courseUrl: string }>;
-      }>('https://kuliah.uajy-api.exxo.top/courses/list', 'GET', undefined, 'kuliah');
+      let mappedCourses: Array<{ id: string; name: string; url?: string }> = [];
+      let mappedTasks: Array<{ name: string; due?: string; url?: string }> = [];
 
-      // Fetch upcoming tasks from Kuliah API
-      const tasksRes = await apiGateway.makeRequest<{
-        total: number;
-        tasks: Array<{
-          id: number;
-          name: string;
-          activityName?: string;
-          dueTimestamp?: number;
-          dueFormatted?: string;
-        }>;
-      }>('https://kuliah.uajy-api.exxo.top/courses/tasks', 'GET', undefined, 'kuliah');
+      const kuliahOrigin = apiGateway.getEndpointOriginByHint('kuliah');
+      if (kuliahOrigin) {
+        setStatusStep('Sinkronisasi mata kuliah dan tugas dari endpoint Kuliah aktif...');
+        try {
+          const coursesRes = await apiGateway.makeRequest<{
+            total?: number;
+            courses?: Array<{ id: number; fullName: string; shortName: string; courseUrl: string }>;
+          }>(`${kuliahOrigin}/courses/list`, 'GET', undefined, 'kuliah');
 
-      // Resolve student full name from the login response (data.fullName) across portals
-      const siakadData = loginOutcomes.results.siakad as { data?: { fullName?: string } };
-      const sikmaData = loginOutcomes.results.sikma as { data?: { fullName?: string } };
-      const kuliahData = loginOutcomes.results.kuliah as { data?: { fullName?: string } };
+          const tasksRes = await apiGateway.makeRequest<{
+            total?: number;
+            tasks?: Array<{
+              id: number;
+              name: string;
+              activityName?: string;
+              dueTimestamp?: number;
+              dueFormatted?: string;
+            }>;
+          }>(`${kuliahOrigin}/courses/tasks`, 'GET', undefined, 'kuliah');
 
-      const resolvedName =
-        loginOutcomes.fullName ||
-        siakadData?.data?.fullName ||
-        sikmaData?.data?.fullName ||
-        kuliahData?.data?.fullName ||
-        `Mahasiswa (${username})`;
+          mappedCourses = (coursesRes.data?.courses || []).map((c) => ({
+            id: String(c.id),
+            name: c.fullName,
+            url: c.courseUrl,
+          }));
 
-      const mappedCourses = (coursesRes.data?.courses || []).map((c) => ({
-        id: String(c.id),
-        name: c.fullName,
-        url: c.courseUrl,
-      }));
+          mappedTasks = (tasksRes.data?.tasks || []).map((t) => ({
+            name: t.activityName || t.name,
+            due: t.dueTimestamp
+              ? new Date(t.dueTimestamp * 1000).toLocaleString('id-ID')
+              : 'Deadline segera',
+            url: `https://kuliah.uajy.ac.id/mod/assign/view.php?id=${t.id}`,
+          }));
+        } catch {
+          // Courses/tasks REST sync is optional when using custom MCP endpoints
+        }
+      }
 
-      const mappedTasks = (tasksRes.data?.tasks || []).map((t) => ({
-        name: t.activityName || t.name,
-        due: t.dueTimestamp ? new Date(t.dueTimestamp * 1000).toLocaleString('id-ID') : 'Deadline segera',
-        url: `https://kuliah.uajy.ac.id/mod/assign/view.php?id=${t.id}`,
-      }));
+      // Resolve student full name from whichever authenticated MCP endpoint returned it
+      const resolvedName = loginOutcomes.fullName || `Mahasiswa (${username})`;
 
       const studentUser: StudentContext = {
         fullName: resolvedName,

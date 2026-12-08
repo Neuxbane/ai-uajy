@@ -1,11 +1,8 @@
 /**
- * API Gateway & Dynamic Tool Engine for UAJY Services & Custom MCP Endpoints
- * 
- * Supports:
- * 1. https://kuliah.uajy-api.exxo.top?nxp
- * 2. https://sikma.uajy-api.exxo.top?nxp
- * 3. https://siakad.uajy-api.exxo.top?nxp
- * 4. User-provided custom API / MCP endpoints with activation toggle, edit, and deletion
+ * API Gateway & Dynamic Tool Engine for Agnostic MCP & OpenAPI/NXP Endpoints
+ *
+ * Endpoints are decoupled and managed as an editable list (seeded from server
+ * `MCP_SERVERS` via `/api/mcp/defaults` or customized directly in the MCP panel).
  */
 
 import type { ToolFunctionDeclaration, ToolSchemaType } from './toolTypes';
@@ -22,8 +19,8 @@ export interface McpEndpointConfig {
   baseUrl: string;
   schemaUrl: string;
   description: string;
-  isBuiltIn: boolean; // Default 3 apps cannot be deleted
-  enabled: boolean;   // Can be activated / deactivated
+  isBuiltIn?: boolean; // Optional visual hint only; never blocks editing or deleting
+  enabled: boolean;    // Can be activated / deactivated
   requiresAuth: boolean;
   loginPath?: string;
   discoveredToolsCount?: number;
@@ -61,24 +58,23 @@ export interface DiscoveredEndpoint {
   mcpUrl?: string;
 }
 
-const MCP_KULIAH_URL =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_MCP_KULIAH_URL) ||
-  'https://kuliah.uajy-api.exxo.top/mcp';
-const MCP_SIAKAD_URL =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_MCP_SIAKAD_URL) ||
-  'https://siakad.uajy-api.exxo.top/mcp';
-const MCP_SIKMA_URL =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_MCP_SIKMA_URL) ||
-  'https://sikma.uajy-api.exxo.top/mcp';
+interface ServerMcpPresetDTO {
+  id: string;
+  name: string;
+  url: string;
+  description?: string;
+  enabled?: boolean;
+  requiresAuth?: boolean;
+  loginPath?: string;
+}
 
-export const BUILTIN_APIS: McpEndpointConfig[] = [
+const FALLBACK_DEFAULT_ENDPOINTS: McpEndpointConfig[] = [
   {
     id: 'kuliah',
-    name: 'Kuliah UAJY (Moodle MCP)',
-    baseUrl: MCP_KULIAH_URL,
-    schemaUrl: MCP_KULIAH_URL,
-    description: 'Portal Kuliah Moodle UAJY (Standard MCP): tugas, kuis, materi perkuliahan, dan nilai.',
-    isBuiltIn: true,
+    name: 'Kuliah UAJY (MCP)',
+    baseUrl: 'https://kuliah.uajy-api.exxo.top',
+    schemaUrl: 'https://kuliah.uajy-api.exxo.top/mcp',
+    description: 'Endpoint MCP akademik untuk mata kuliah, tugas, materi, dan aktivitas kelas.',
     enabled: true,
     requiresAuth: true,
     loginPath: 'kuliah_login',
@@ -86,10 +82,9 @@ export const BUILTIN_APIS: McpEndpointConfig[] = [
   {
     id: 'sikma',
     name: 'SIKMA UAJY (MCP)',
-    baseUrl: MCP_SIKMA_URL,
-    schemaUrl: MCP_SIKMA_URL,
-    description: 'Portal Kemahasiswaan UAJY (Standard MCP): beasiswa, SKPI poin, ormawa, dan SPAMA.',
-    isBuiltIn: true,
+    baseUrl: 'https://sikma.uajy-api.exxo.top',
+    schemaUrl: 'https://sikma.uajy-api.exxo.top/mcp',
+    description: 'Endpoint MCP kemahasiswaan untuk beasiswa, poin SKPI, ormawa, dan SPAMA.',
     enabled: true,
     requiresAuth: true,
     loginPath: 'sikma_login',
@@ -97,25 +92,47 @@ export const BUILTIN_APIS: McpEndpointConfig[] = [
   {
     id: 'siakad',
     name: 'SIAKAD UAJY (MCP)',
-    baseUrl: MCP_SIAKAD_URL,
-    schemaUrl: MCP_SIAKAD_URL,
-    description: 'Sistem Informasi Akademik (Standard MCP): KRS, transkrip nilai, jadwal, dan tagihan SPP.',
-    isBuiltIn: true,
+    baseUrl: 'https://siakad.uajy-api.exxo.top',
+    schemaUrl: 'https://siakad.uajy-api.exxo.top/mcp',
+    description: 'Endpoint MCP sistem informasi akademik untuk KRS, jadwal, nilai, dan SPP.',
     enabled: true,
     requiresAuth: true,
     loginPath: 'siakad_login',
   },
 ];
 
+function presetToEndpointConfig(preset: ServerMcpPresetDTO): McpEndpointConfig {
+  const cleanUrl = preset.url.trim();
+  let baseUrl = cleanUrl;
+  try {
+    const parsed = new URL(cleanUrl.includes('://') ? cleanUrl : `https://${cleanUrl}`);
+    baseUrl = `${parsed.protocol}//${parsed.host}`;
+  } catch {}
+
+  return {
+    id: preset.id,
+    name: preset.name,
+    baseUrl,
+    schemaUrl: cleanUrl,
+    description: preset.description || 'Endpoint MCP Streamable HTTP.',
+    enabled: preset.enabled !== false,
+    requiresAuth: Boolean(preset.requiresAuth || preset.loginPath),
+    loginPath: preset.loginPath,
+  };
+}
+
 const CREDENTIALS_KEY = 'uajy_saved_user_credentials';
 const COOKIES_KEY = 'uajy_domain_session_cookies';
-const MCP_ENDPOINTS_KEY = 'uajy_mcp_endpoints_v4';
+const MCP_ENDPOINTS_KEY = 'uajy_mcp_endpoints_v5';
+const LEGACY_MCP_ENDPOINTS_KEY = 'uajy_mcp_endpoints_v4';
+const MCP_CUSTOMIZED_KEY = 'uajy_mcp_endpoints_customized_v5';
 
 class ApiGatewayService {
   private cookies: Record<string, string> = {};
   private mcpSessions: Record<string, string> = {};
   private activeSchemas: Record<string, SchemaNode> = {};
   private discoveredEndpoints: DiscoveredEndpoint[] = [];
+  private defaultsSynced = false;
 
   constructor() {
     this.loadSavedCookies();
@@ -152,34 +169,89 @@ class ApiGatewayService {
     this.cookies = {};
   }
 
-  // --- MCP ENDPOINTS SETTINGS CRUD ---
-  public getMcpEndpoints(): McpEndpointConfig[] {
-    if (typeof window === 'undefined') return BUILTIN_APIS;
-    const raw = localStorage.getItem(MCP_ENDPOINTS_KEY);
-    if (!raw) {
-      this.saveMcpEndpoints(BUILTIN_APIS);
-      return BUILTIN_APIS;
+  // --- AGNOSTIC MCP ENDPOINTS REGISTRY CRUD ---
+  public async syncDefaultEndpointsFromServer(forceReset = false): Promise<McpEndpointConfig[]> {
+    if (typeof window === 'undefined') return FALLBACK_DEFAULT_ENDPOINTS;
+
+    const isCustomized = localStorage.getItem(MCP_CUSTOMIZED_KEY) === '1';
+    if (!forceReset && this.defaultsSynced) {
+      return this.getMcpEndpoints();
     }
+
     try {
-      const stored: McpEndpointConfig[] = JSON.parse(raw);
-      // Ensure all 3 built-in APIs exist
-      for (const b of BUILTIN_APIS) {
-        const found = stored.find((s) => s.id === b.id);
-        if (!found) {
-          stored.unshift(b);
-        } else {
-          found.isBuiltIn = true; // Lock built-in flag
+      const res = await fetch('/api/mcp/defaults');
+      if (res.ok) {
+        const data = (await res.json()) as {
+          servers?: ServerMcpPresetDTO[];
+          source?: 'env' | 'default';
+        };
+        if (Array.isArray(data.servers) && data.servers.length > 0) {
+          const mapped = data.servers.map(presetToEndpointConfig);
+          const hasStored = Boolean(localStorage.getItem(MCP_ENDPOINTS_KEY));
+          if (forceReset || !hasStored || (!isCustomized && data.source === 'env')) {
+            this.saveMcpEndpoints(mapped, false);
+            if (forceReset) {
+              localStorage.removeItem(MCP_CUSTOMIZED_KEY);
+            }
+          }
+          this.defaultsSynced = true;
+          return this.getMcpEndpoints();
         }
       }
-      return stored;
     } catch {
-      return BUILTIN_APIS;
+      // Fall back silently to locally stored or fallback defaults
     }
+
+    this.defaultsSynced = true;
+    if (forceReset) {
+      localStorage.removeItem(MCP_CUSTOMIZED_KEY);
+      this.saveMcpEndpoints(FALLBACK_DEFAULT_ENDPOINTS, false);
+      return FALLBACK_DEFAULT_ENDPOINTS;
+    }
+    return this.getMcpEndpoints();
   }
 
-  public saveMcpEndpoints(endpoints: McpEndpointConfig[]): void {
+  public getMcpEndpoints(): McpEndpointConfig[] {
+    if (typeof window === 'undefined') return FALLBACK_DEFAULT_ENDPOINTS;
+
+    const raw = localStorage.getItem(MCP_ENDPOINTS_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed;
+        }
+      } catch {
+        // Fall through to migration / defaults
+      }
+    }
+
+    // One-time migration from legacy v4 storage (stripping built-in lock)
+    const legacyRaw = localStorage.getItem(LEGACY_MCP_ENDPOINTS_KEY);
+    if (legacyRaw) {
+      try {
+        const parsed = JSON.parse(legacyRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const migrated: McpEndpointConfig[] = parsed.map((ep: McpEndpointConfig) => ({
+            ...ep,
+            isBuiltIn: false,
+          }));
+          this.saveMcpEndpoints(migrated, false);
+          return migrated;
+        }
+      } catch {}
+    }
+
+    this.saveMcpEndpoints(FALLBACK_DEFAULT_ENDPOINTS, false);
+    return FALLBACK_DEFAULT_ENDPOINTS;
+  }
+
+  public saveMcpEndpoints(endpoints: McpEndpointConfig[], markCustomized = true): void {
     if (typeof window === 'undefined') return;
     localStorage.setItem(MCP_ENDPOINTS_KEY, JSON.stringify(endpoints));
+    if (markCustomized) {
+      localStorage.setItem(MCP_CUSTOMIZED_KEY, '1');
+    }
   }
 
   public toggleMcpEndpoint(id: string, enabled: boolean): McpEndpointConfig[] {
@@ -198,26 +270,44 @@ class ApiGatewayService {
     description?: string;
   }): Promise<McpEndpointConfig> {
     const list = this.getMcpEndpoints();
-    const id = `custom-${Date.now()}`;
     const cleanUrl = item.url.trim();
-
-    // Analyze first
-    const analysis = await this.analyzeEndpoint(cleanUrl);
     const parsedUrl = new URL(cleanUrl.includes('://') ? cleanUrl : `https://${cleanUrl}`);
     const baseUrl = `${parsedUrl.protocol}//${parsedUrl.host}`;
+    const slug = item.name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const id = `${slug || 'mcp'}-${Date.now().toString(36)}`;
+
+    let requiresAuth = false;
+    let loginPath: string | undefined;
+    let discoveredToolsCount: number | undefined;
+    let discoveredName: string | undefined;
+    let discoveredDesc: string | undefined;
+
+    try {
+      const analysis = await this.analyzeEndpoint(cleanUrl);
+      requiresAuth = analysis.requiresAuth;
+      loginPath = analysis.loginPath;
+      discoveredToolsCount = analysis.endpoints.length;
+      discoveredName = analysis.schema?.name;
+      discoveredDesc = analysis.schema?.description;
+    } catch {
+      // Still allow saving an offline or auth-gated MCP endpoint to the decoupled list
+    }
 
     const newEp: McpEndpointConfig = {
       id,
-      name: item.name.trim() || analysis.schema.name || 'Custom API',
+      name: item.name.trim() || discoveredName || 'MCP Endpoint',
       baseUrl,
       schemaUrl: cleanUrl,
-      description: item.description || analysis.schema.description || 'Custom User Endpoint',
-      isBuiltIn: false,
+      description: item.description?.trim() || discoveredDesc || 'Endpoint MCP Streamable HTTP',
       enabled: true,
-      requiresAuth: analysis.requiresAuth,
-      loginPath: analysis.loginPath,
-      discoveredToolsCount: analysis.endpoints.length,
-      lastTested: Date.now(),
+      requiresAuth,
+      loginPath,
+      discoveredToolsCount,
+      lastTested: discoveredToolsCount !== undefined ? Date.now() : undefined,
     };
 
     list.push(newEp);
@@ -233,14 +323,19 @@ class ApiGatewayService {
     const target = list.find((e) => e.id === id);
     if (!target) throw new Error('Endpoint tidak ditemukan');
 
-    if (updates.name) target.name = updates.name.trim();
-    if (updates.description !== undefined) target.description = updates.description.trim();
+    if (updates.name !== undefined && updates.name.trim()) {
+      target.name = updates.name.trim();
+    }
+    if (updates.description !== undefined) {
+      target.description = updates.description.trim();
+    }
 
     if (updates.url && updates.url.trim() !== target.schemaUrl) {
       const cleanUrl = updates.url.trim();
-      target.schemaUrl = cleanUrl;
       const parsedUrl = new URL(cleanUrl.includes('://') ? cleanUrl : `https://${cleanUrl}`);
+      target.schemaUrl = cleanUrl;
       target.baseUrl = `${parsedUrl.protocol}//${parsedUrl.host}`;
+      delete this.mcpSessions[cleanUrl];
       try {
         const analysis = await this.analyzeEndpoint(cleanUrl);
         target.requiresAuth = analysis.requiresAuth;
@@ -256,14 +351,27 @@ class ApiGatewayService {
 
   public deleteMcpEndpoint(id: string): McpEndpointConfig[] {
     const list = this.getMcpEndpoints();
-    const target = list.find((e) => e.id === id);
-    if (!target) return list;
-    if (target.isBuiltIn) {
-      throw new Error('Endpoint bawaan resmi UAJY tidak dapat dihapus, namun dapat dinonaktifkan.');
-    }
     const filtered = list.filter((e) => e.id !== id);
     this.saveMcpEndpoints(filtered);
     return filtered;
+  }
+
+  public getEndpointOriginByHint(hint: string): string | null {
+    const lowerHint = hint.toLowerCase();
+    const active = this.getMcpEndpoints().filter((e) => e.enabled);
+    const matched = active.find(
+      (e) =>
+        e.id.toLowerCase().includes(lowerHint) ||
+        e.name.toLowerCase().includes(lowerHint) ||
+        e.schemaUrl.toLowerCase().includes(lowerHint)
+    );
+    if (!matched) return null;
+    try {
+      const u = new URL(matched.schemaUrl || matched.baseUrl);
+      return u.origin;
+    } catch {
+      return matched.baseUrl || null;
+    }
   }
 
   // --- COOKIE SESSION STORAGE ---
@@ -772,7 +880,7 @@ class ApiGatewayService {
     }
   }
 
-  // --- LOGIN TO ACTIVE APIS ---
+  // --- LOGIN TO ACTIVE APIS (AGNOSTIC ACROSS CONFIGURED MCP LIST) ---
   public async loginAll(
     username: string,
     password: string
@@ -780,29 +888,41 @@ class ApiGatewayService {
     kuliah: boolean;
     sikma: boolean;
     siakad: boolean;
+    succeededIds: string[];
+    outcomes: Record<string, boolean>;
     fullName?: string;
     results: Record<string, unknown>;
   }> {
     this.saveCredentials(username, password);
+    await this.syncDefaultEndpointsFromServer();
 
-    const outcomes: Record<string, boolean> = {
-      kuliah: false,
-      sikma: false,
-      siakad: false,
-    };
+    const outcomes: Record<string, boolean> = {};
     const results: Record<string, unknown> = {};
 
     const activeEndpoints = this.getMcpEndpoints().filter((e) => e.enabled);
 
     for (const api of activeEndpoints) {
-      if (!api.loginPath && !api.requiresAuth) continue;
+      let loginPath = api.loginPath;
+      let requiresAuth = api.requiresAuth;
+
+      // Auto-discover login tool if endpoint didn't declare one yet
+      if (!loginPath && !requiresAuth && this.isMcpUrl(api.schemaUrl || api.baseUrl)) {
+        try {
+          const analysis = await this.analyzeEndpoint(api.schemaUrl || api.baseUrl);
+          requiresAuth = analysis.requiresAuth;
+          loginPath = analysis.loginPath;
+        } catch {
+          // Ignore discovery error for optional endpoint
+        }
+      }
+
+      if (!loginPath && !requiresAuth) continue;
 
       try {
         if (this.isMcpUrl(api.schemaUrl || api.baseUrl)) {
           const mcpUrl = api.schemaUrl || api.baseUrl;
-          const loginToolName = api.loginPath && !api.loginPath.startsWith('/')
-            ? api.loginPath
-            : `${api.id}_login`;
+          const loginToolName =
+            loginPath && !loginPath.startsWith('/') ? loginPath : `${api.id}_login`;
           const rpcResult = await this.callMcpRpc<{
             structuredContent?: unknown;
             content?: Array<{ text?: string }>;
@@ -814,12 +934,10 @@ class ApiGatewayService {
             api.id
           );
           const { isError, data } = this.extractMcpToolPayload(rpcResult);
-          if (!isError) {
-            outcomes[api.id] = true;
-          }
+          outcomes[api.id] = !isError;
           results[api.id] = data;
         } else {
-          const loginUrl = `${api.baseUrl}${api.loginPath || '/login'}`;
+          const loginUrl = `${api.baseUrl}${loginPath || '/login'}`;
           const res = await this.makeRequest(
             loginUrl,
             'POST',
@@ -831,16 +949,21 @@ class ApiGatewayService {
             outcomes[api.id] = true;
             results[api.id] = res.data;
           } else {
+            outcomes[api.id] = false;
             results[api.id] = res.data || { error: `HTTP ${res.status}` };
           }
         }
       } catch (err) {
+        outcomes[api.id] = false;
         results[api.id] = { error: String(err) };
       }
     }
 
-    // Resolve the authenticated student's full name from whichever portal login
-    // response exposes it (e.g. { data: { fullName: "Banu Chrisnadi Yohanes" } }).
+    const succeededIds = Object.entries(outcomes)
+      .filter(([, ok]) => ok)
+      .map(([id]) => id);
+
+    // Resolve the authenticated student's full name from whichever MCP login response exposes it
     const fullName =
       this.extractFullName(results.siakad) ||
       this.extractFullName(results.sikma) ||
@@ -860,6 +983,8 @@ class ApiGatewayService {
       kuliah: Boolean(outcomes.kuliah),
       sikma: Boolean(outcomes.sikma),
       siakad: Boolean(outcomes.siakad),
+      succeededIds,
+      outcomes,
       fullName,
       results,
     };
@@ -997,6 +1122,7 @@ class ApiGatewayService {
     const declarations: ToolFunctionDeclaration[] = [];
     this.discoveredEndpoints = [];
 
+    await this.syncDefaultEndpointsFromServer();
     const activeEndpoints = this.getMcpEndpoints().filter((e) => e.enabled);
 
     for (const api of activeEndpoints) {

@@ -4,6 +4,7 @@ import * as cheerio from 'cheerio';
 import net from 'node:net';
 import { UAJYScraper } from './uajyScraper.ts';
 import { sessionManager } from './sessionManager.ts';
+import { isServerAllowlistedMcpUrl } from './mcpConfig.ts';
 
 function escapeHtml(text: string): string {
   return text
@@ -68,7 +69,7 @@ function parseAndValidateExternalUrl(rawUrl: string): URL | { error: string; sta
     return { error: 'Only http and https URLs are allowed', status: 400 };
   }
 
-  if (isBlockedHostname(parsed.hostname)) {
+  if (isBlockedHostname(parsed.hostname) && !isServerAllowlistedMcpUrl(rawUrl)) {
     return { error: 'Loopback and internal network addresses are not allowed', status: 403 };
   }
 

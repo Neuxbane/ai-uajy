@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import QuizRunner, { type QuizData } from './QuizRunner';
 import FileManager from './FileManager';
-import { apiGateway, BUILTIN_APIS } from '../services/apiGateway';
+import { apiGateway } from '../services/apiGateway';
 import { chatDB, type DBCustomEndpoint, type DBReminder } from '../services/db';
 import { reminderService } from '../services/reminderService';
 
@@ -547,7 +547,7 @@ export const CanvasPanel: React.FC<CanvasPanelProps> = ({
                 Layanan Inti UAJY (Otentikasi Tersimpan)
               </h4>
               <div className="grid grid-cols-1 gap-3">
-                {BUILTIN_APIS.map((api) => (
+                {apiGateway.getMcpEndpoints().map((api) => (
                   <div
                     key={api.id}
                     className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs flex items-center justify-between gap-4"

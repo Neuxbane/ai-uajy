@@ -65,7 +65,7 @@ ai-uajy/
 ### Prasyarat
 
 - **Node.js** >= 20 dan **npm**
-- Kunci API Gemini (`VITE_GEMINI_API_KEY` atau konfigurasi pada `.env.local`)
+- Kunci API Gemini pada variabel lingkungan server (`GEMINI_API_KEY` di **Settings > Secrets** atau berkas `.env` server)
 
 ### Instalasi & Menjalankan
 
@@ -80,17 +80,13 @@ ai-uajy/
    npm install
    ```
 
-3. **Konfigurasi variabel lingkungan (opsional)**
-   Buat berkas `.env.local` jika ingin mengarahkan endpoint MCP ke server lokal:
+3. **Konfigurasi variabel lingkungan server (opsional)**
+   Atur `GEMINI_API_KEY` dan daftar server MCP agnostik melalui variabel lingkungan `MCP_SERVERS` (format JSON array atau daftar `Nama|URL` dipisahkan koma):
    ```env
-   VITE_MCP_KULIAH_URL=http://127.0.0.1:3001/mcp
-   VITE_MCP_SIAKAD_URL=http://127.0.0.1:3002/mcp
-   VITE_MCP_SIKMA_URL=http://127.0.0.1:3003/mcp
+   GEMINI_API_KEY=your_gemini_api_key
+   MCP_SERVERS=Kuliah|http://127.0.0.1:3001/mcp,SIAKAD|http://127.0.0.1:3002/mcp,SIKMA|http://127.0.0.1:3003/mcp
    ```
-   Secara bawaan, aplikasi terhubung ke endpoint MCP produksi:
-   - `https://kuliah.uajy-api.exxo.top/mcp`
-   - `https://siakad.uajy-api.exxo.top/mcp`
-   - `https://sikma.uajy-api.exxo.top/mcp`
+   Seluruh endpoint MCP juga dapat ditambah, diubah, diaktifkan, atau dihapus langsung dari panel **Alat MCP** di dalam aplikasi tanpa perlu mengubah kode.
 
 4. **Jalankan mode pengembangan**
    ```bash

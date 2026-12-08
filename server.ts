@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { registerUajyRoutes } from './server/uajyRoutes.ts';
 import { attachGeminiLiveWebSocket } from './server/geminiLiveProxy.ts';
 import { LIVE_MODEL_NAME } from './server/geminiClient.ts';
+import { getConfiguredMcpDefaults } from './server/mcpConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,6 +23,11 @@ async function startServer() {
       model: LIVE_MODEL_NAME,
       configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     });
+  });
+
+  // Agnostic MCP server list configured via server environment (MCP_SERVERS)
+  app.get('/api/mcp/defaults', (_req, res) => {
+    res.json(getConfiguredMcpDefaults());
   });
 
   // Register UAJY auth, MCP app proxy, and assisted browser proxy endpoints

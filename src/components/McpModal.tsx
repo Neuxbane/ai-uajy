@@ -7,7 +7,8 @@ import {
   Edit2,
   AlertCircle,
   Power,
-  Sparkles,
+  RotateCcw,
+  Check,
 } from 'lucide-react';
 import { apiGateway, type McpEndpointConfig } from '../services/apiGateway';
 
@@ -21,75 +22,112 @@ export const McpModal: React.FC<McpModalProps> = ({ isOpen, onClose }) => {
   const [isAddingEndpoint, setIsAddingEndpoint] = useState<boolean>(false);
   const [newEndpointName, setNewEndpointName] = useState<string>('');
   const [newEndpointUrl, setNewEndpointUrl] = useState<string>('');
+  const [newEndpointDesc, setNewEndpointDesc] = useState<string>('');
   const [editingEndpointId, setEditingEndpointId] = useState<string | null>(null);
   const [editName, setEditName] = useState<string>('');
   const [editUrl, setEditUrl] = useState<string>('');
+  const [editDesc, setEditDesc] = useState<string>('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [endpointStatusMsg, setEndpointStatusMsg] = useState<string | null>(null);
-
-  const loadEndpoints = () => {
-    const eps = apiGateway.getMcpEndpoints();
-    setEndpoints(eps);
-  };
+  const [isBusy, setIsBusy] = useState<boolean>(false);
 
   useEffect(() => {
-    if (isOpen) {
-      loadEndpoints();
-      setIsAddingEndpoint(false);
-      setEditingEndpointId(null);
-      setEndpointStatusMsg(null);
-    }
+    if (!isOpen) return;
+    let active = true;
+    setEndpoints(apiGateway.getMcpEndpoints());
+    setIsAddingEndpoint(false);
+    setEditingEndpointId(null);
+    setConfirmDeleteId(null);
+    setEndpointStatusMsg(null);
+
+    apiGateway.syncDefaultEndpointsFromServer(false).then((synced) => {
+      if (active) setEndpoints([...synced]);
+    });
+
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
 
-  // Toggle Endpoint Active/Inactive
   const handleToggleEndpoint = (ep: McpEndpointConfig) => {
     const updated = apiGateway.toggleMcpEndpoint(ep.id, !ep.enabled);
     setEndpoints([...updated]);
   };
 
-  // Add Custom Endpoint
-  const handleAddCustomEndpoint = async (e: React.FormEvent) => {
+  const handleAddEndpoint = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newEndpointName.trim() || !newEndpointUrl.trim()) return;
 
-    setEndpointStatusMsg('Menganalisis skema OpenAPI/Swagger endpoint...');
+    setIsBusy(true);
+    setEndpointStatusMsg('Menganalisis endpoint MCP / OpenAPI...');
     try {
       const added = await apiGateway.addMcpEndpoint({
         name: newEndpointName.trim(),
         url: newEndpointUrl.trim(),
+        description: newEndpointDesc.trim() || undefined,
       });
       setEndpoints(apiGateway.getMcpEndpoints());
       setIsAddingEndpoint(false);
       setNewEndpointName('');
       setNewEndpointUrl('');
-      setEndpointStatusMsg(`Endpoint "${added.name}" berhasil dianalisis dan diaktifkan.`);
-      setTimeout(() => setEndpointStatusMsg(null), 3000);
+      setNewEndpointDesc('');
+      const toolInfo =
+        typeof added.discoveredToolsCount === 'number'
+          ? ` (${added.discoveredToolsCount} tool terdeteksi)`
+          : '';
+      setEndpointStatusMsg(`Endpoint "${added.name}" berhasil ditambahkan${toolInfo}.`);
+      setTimeout(() => setEndpointStatusMsg(null), 3500);
     } catch (err) {
       setEndpointStatusMsg('Gagal menambahkan endpoint: ' + String(err));
+    } finally {
+      setIsBusy(false);
     }
   };
 
-  // Save Edit Endpoint
   const handleSaveEdit = async (id: string) => {
     if (!editName.trim() || !editUrl.trim()) return;
-    setEndpointStatusMsg('Memperbarui endpoint...');
+    setIsBusy(true);
+    setEndpointStatusMsg('Memperbarui endpoint MCP...');
     try {
-      await apiGateway.updateMcpEndpoint(id, { name: editName.trim(), url: editUrl.trim() });
+      await apiGateway.updateMcpEndpoint(id, {
+        name: editName.trim(),
+        url: editUrl.trim(),
+        description: editDesc.trim(),
+      });
       setEndpoints(apiGateway.getMcpEndpoints());
       setEditingEndpointId(null);
       setEndpointStatusMsg('Endpoint berhasil diperbarui.');
       setTimeout(() => setEndpointStatusMsg(null), 3000);
     } catch (err) {
       setEndpointStatusMsg('Gagal memperbarui: ' + String(err));
+    } finally {
+      setIsBusy(false);
     }
   };
 
-  // Delete Custom Endpoint
-  const handleDeleteEndpoint = (id: string, name: string) => {
-    if (!confirm(`Hapus custom endpoint "${name}"?`)) return;
+  const handleConfirmDelete = (id: string) => {
     const updated = apiGateway.deleteMcpEndpoint(id);
     setEndpoints([...updated]);
+    setConfirmDeleteId(null);
+    setEndpointStatusMsg('Endpoint dihapus dari daftar MCP.');
+    setTimeout(() => setEndpointStatusMsg(null), 2500);
+  };
+
+  const handleResetDefaults = async () => {
+    setIsBusy(true);
+    setEndpointStatusMsg('Memuat ulang daftar default MCP dari konfigurasi server...');
+    try {
+      const restored = await apiGateway.syncDefaultEndpointsFromServer(true);
+      setEndpoints([...restored]);
+      setEditingEndpointId(null);
+      setConfirmDeleteId(null);
+      setEndpointStatusMsg('Daftar MCP dikembalikan ke konfigurasi default server.');
+      setTimeout(() => setEndpointStatusMsg(null), 3000);
+    } finally {
+      setIsBusy(false);
+    }
   };
 
   const activeCount = endpoints.filter((e) => e.enabled).length;
@@ -100,227 +138,299 @@ export const McpModal: React.FC<McpModalProps> = ({ isOpen, onClose }) => {
         data-tour="mcp-modal-card"
         className="bg-white/98 backdrop-blur-xl rounded-2xl border border-slate-200/80 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.22)] w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh] animate-soft-enter"
       >
-        {/* Modal Header */}
-        <div className="bg-[#185ba8] px-6 py-4 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-white/10 text-amber-300">
-              <Layers className="w-5 h-5" />
+        {/* Soft Modal Header */}
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#185ba8]/[0.08] text-[#185ba8] flex items-center justify-center shrink-0">
+              <Layers className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-bold text-sm tracking-wide">Integrasi & Alat MCP</h2>
-              <p className="text-[11px] text-blue-100/80">
-                Model Context Protocol: Hubungkan portal UAJY & API kustom ke AI
+              <h2 className="font-semibold text-[15px] text-slate-900 tracking-tight">
+                Daftar Server MCP &amp; Alat
+              </h2>
+              <p className="text-xs text-slate-500">
+                Kelola endpoint MCP secara agnostik—tambah, ubah URL, aktifkan, atau hapus kapan saja
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-blue-200 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+            aria-label="Tutup panel MCP"
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Content Body */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="p-6 overflow-y-auto flex-1 min-h-0 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Daftar MCP Endpoints ({activeCount}/{endpoints.length} Aktif)
+              <h3 className="text-xs font-semibold text-slate-800 tabular-nums">
+                MCP Endpoints ({activeCount}/{endpoints.length} Aktif)
               </h3>
-              <p className="text-[11px] text-slate-500">
-                Endpoint yang aktif akan diekspos secara otomatis sebagai tools ke Gemini AI.
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Seluruh endpoint aktif otomatis dipindai sebagai tools untuk Gemini Live.
               </p>
             </div>
 
-            <button
-              onClick={() => setIsAddingEndpoint(!isAddingEndpoint)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#185ba8] hover:bg-[#134885] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tambah Endpoint
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleResetDefaults}
+                title="Muat ulang daftar default dari konfigurasi server (MCP_SERVERS)"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100/80 hover:bg-slate-200/70 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Default Server</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsAddingEndpoint(!isAddingEndpoint)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#185ba8] hover:bg-[#134a8a] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah MCP</span>
+              </button>
+            </div>
           </div>
 
           {endpointStatusMsg && (
-            <div className="p-3 bg-blue-50 border border-blue-200 text-blue-800 text-xs rounded-xl flex items-center gap-2 animate-in fade-in">
-              <AlertCircle className="w-4 h-4 shrink-0 text-blue-600" />
+            <div className="px-3.5 py-2.5 bg-slate-50 border border-slate-200/80 text-slate-700 text-xs rounded-xl flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-[#185ba8]" />
               <span>{endpointStatusMsg}</span>
             </div>
           )}
 
-          {/* Add Custom Endpoint Form */}
+          {/* Add Agnostic MCP Endpoint Form */}
           {isAddingEndpoint && (
             <form
-              onSubmit={handleAddCustomEndpoint}
-              className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3 animate-in fade-in"
+              onSubmit={handleAddEndpoint}
+              className="p-4 bg-slate-50/90 border border-slate-200/80 rounded-2xl space-y-2.5"
             >
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                <span>Tambah Custom MCP Endpoint</span>
-              </div>
+              <p className="text-xs font-semibold text-slate-800">Tambah Endpoint MCP Baru</p>
               <input
                 type="text"
                 required
-                placeholder="Nama Layanan (contoh: Library API)"
+                placeholder="Nama Layanan (contoh: Kuliah MCP atau Library API)"
                 value={newEndpointName}
                 onChange={(e) => setNewEndpointName(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#185ba8]"
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#185ba8]/25 focus:border-[#185ba8]"
               />
               <input
                 type="url"
                 required
-                placeholder="https://api.example.com?nxp"
+                placeholder="https://server-mcp-anda.example.com/mcp"
                 value={newEndpointUrl}
                 onChange={(e) => setNewEndpointUrl(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#185ba8]"
+                className="w-full px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#185ba8]/25 focus:border-[#185ba8]"
               />
-              <p className="text-[10px] text-slate-400">
-                Sistem akan membaca skema OpenAPI/Swagger `?nxp` dan mendeteksi fungsi tools secara otomatis.
+              <input
+                type="text"
+                placeholder="Deskripsi singkat (opsional)"
+                value={newEndpointDesc}
+                onChange={(e) => setNewEndpointDesc(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#185ba8]/25 focus:border-[#185ba8]"
+              />
+              <p className="text-[11px] text-slate-500">
+                Mendukung protokol standar MCP Streamable HTTP (<span className="font-mono">/mcp</span>) maupun skema <span className="font-mono">?nxp</span>.
               </p>
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setIsAddingEndpoint(false)}
-                  className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-200 rounded-xl cursor-pointer"
+                  className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-200/70 rounded-xl cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#185ba8] hover:bg-[#134885] text-white text-xs font-bold rounded-xl cursor-pointer"
+                  disabled={isBusy}
+                  className="px-4 py-1.5 bg-[#185ba8] hover:bg-[#134a8a] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
                 >
-                  Simpan & Analisis
+                  {isBusy ? 'Menyimpan...' : 'Simpan & Analisis'}
                 </button>
               </div>
             </form>
           )}
 
-          {/* Endpoints List */}
-          <div className="space-y-3">
-            {endpoints.map((ep) => {
-              const isEditing = editingEndpointId === ep.id;
+          {/* Agnostic Endpoints List */}
+          {endpoints.length === 0 ? (
+            <div className="py-10 px-4 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/60">
+              <p className="text-xs font-semibold text-slate-700">Belum ada server MCP terdaftar</p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Klik &ldquo;Tambah MCP&rdquo; untuk mendaftarkan URL server MCP apa pun, atau klik &ldquo;Default Server&rdquo;.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {endpoints.map((ep) => {
+                const isEditing = editingEndpointId === ep.id;
+                const isConfirmingDelete = confirmDeleteId === ep.id;
 
-              return (
-                <div
-                  key={ep.id}
-                  className={`p-4 rounded-2xl border transition-all ${
-                    ep.enabled
-                      ? 'bg-white border-slate-200 shadow-xs'
-                      : 'bg-slate-50/80 border-slate-200 opacity-60'
-                  }`}
-                >
-                  {isEditing ? (
-                    <div className="space-y-2.5">
-                      <input
-                        type="text"
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        className="w-full px-3 py-1 text-xs border border-slate-300 rounded-lg"
-                      />
-                      <input
-                        type="url"
-                        value={editUrl}
-                        onChange={(e) => setEditUrl(e.target.value)}
-                        className="w-full px-3 py-1 text-xs border border-slate-300 rounded-lg"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button
-                          onClick={() => setEditingEndpointId(null)}
-                          className="px-3 py-1 text-xs text-slate-600 rounded-lg cursor-pointer"
-                        >
-                          Batal
-                        </button>
-                        <button
-                          onClick={() => handleSaveEdit(ep.id)}
-                          className="px-3 py-1 bg-emerald-600 text-white text-xs font-bold rounded-lg cursor-pointer"
-                        >
-                          Simpan
-                        </button>
+                return (
+                  <div
+                    key={ep.id}
+                    className={`p-4 rounded-2xl border transition-all ${
+                      ep.enabled
+                        ? 'bg-white border-slate-200/85'
+                        : 'bg-slate-50/75 border-slate-200/60 opacity-65'
+                    }`}
+                  >
+                    {isEditing ? (
+                      <div className="space-y-2.5">
+                        <input
+                          type="text"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          placeholder="Nama layanan"
+                          className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#185ba8]/25 focus:border-[#185ba8]"
+                        />
+                        <input
+                          type="url"
+                          value={editUrl}
+                          onChange={(e) => setEditUrl(e.target.value)}
+                          placeholder="URL endpoint MCP"
+                          className="w-full px-3 py-1.5 text-xs font-mono border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#185ba8]/25 focus:border-[#185ba8]"
+                        />
+                        <input
+                          type="text"
+                          value={editDesc}
+                          onChange={(e) => setEditDesc(e.target.value)}
+                          placeholder="Deskripsi singkat"
+                          className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#185ba8]/25 focus:border-[#185ba8]"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingEndpointId(null)}
+                            className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleSaveEdit(ep.id)}
+                            className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-[#185ba8] hover:bg-[#134a8a] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Simpan</span>
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="space-y-1 min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full ${
-                              ep.enabled ? 'bg-emerald-500' : 'bg-slate-300'
-                            }`}
-                          />
-                          <h5 className="text-xs font-bold text-slate-900 truncate">
-                            {ep.name}
-                          </h5>
-                          {ep.isBuiltIn ? (
-                            <span className="text-[10px] bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded-md">
-                              Default UAJY
+                    ) : (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <h5 className="text-xs font-semibold text-slate-900 truncate">
+                              {ep.name}
+                            </h5>
+                            <span
+                              className={`text-[11px] font-medium shrink-0 ${
+                                ep.enabled ? 'text-emerald-700' : 'text-slate-400'
+                              }`}
+                            >
+                              {ep.enabled ? 'Aktif' : 'Nonaktif'}
                             </span>
+                            {typeof ep.discoveredToolsCount === 'number' && (
+                              <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                                · {ep.discoveredToolsCount} tools
+                              </span>
+                            )}
+                          </div>
+                          {ep.description && (
+                            <p className="text-[11px] text-slate-500 line-clamp-1">
+                              {ep.description}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-slate-500 font-mono truncate">
+                            {ep.schemaUrl || ep.baseUrl}
+                          </p>
+                        </div>
+
+                        {/* Controls: All endpoints are agnostic (edit, delete, toggle) */}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isConfirmingDelete ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleConfirmDelete(ep.id)}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-lg cursor-pointer"
+                              >
+                                Hapus
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+                              >
+                                Batal
+                              </button>
+                            </div>
                           ) : (
-                            <span className="text-[10px] bg-purple-50 text-purple-700 font-semibold px-2 py-0.5 rounded-md">
-                              Custom MCP
-                            </span>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeleteId(null);
+                                  setEditingEndpointId(ep.id);
+                                  setEditName(ep.name);
+                                  setEditUrl(ep.schemaUrl || ep.baseUrl);
+                                  setEditDesc(ep.description || '');
+                                }}
+                                title="Ubah Endpoint"
+                                aria-label={`Ubah ${ep.name}`}
+                                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(ep.id)}
+                                title="Hapus Endpoint"
+                                aria-label={`Hapus ${ep.name}`}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleEndpoint(ep)}
+                                title={ep.enabled ? 'Nonaktifkan Endpoint' : 'Aktifkan Endpoint'}
+                                aria-label={ep.enabled ? `Nonaktifkan ${ep.name}` : `Aktifkan ${ep.name}`}
+                                className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                                  ep.enabled
+                                    ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
+                                    : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                                }`}
+                              >
+                                <Power className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-500 line-clamp-1">
-                          {ep.description}
-                        </p>
-                        <p className="text-[10px] text-slate-400 font-mono truncate">
-                          {ep.schemaUrl || ep.baseUrl}
-                        </p>
                       </div>
-
-                      {/* Controls */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        {/* Custom Endpoint Edit & Delete */}
-                        {!ep.isBuiltIn && (
-                          <>
-                            <button
-                              onClick={() => {
-                                setEditingEndpointId(ep.id);
-                                setEditName(ep.name);
-                                setEditUrl(ep.schemaUrl || ep.baseUrl);
-                              }}
-                              title="Edit Endpoint"
-                              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleDeleteEndpoint(ep.id, ep.name)}
-                              title="Hapus Endpoint"
-                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-
-                        {/* Power Toggle Button */}
-                        <button
-                          onClick={() => handleToggleEndpoint(ep)}
-                          title={ep.enabled ? 'Nonaktifkan Endpoint' : 'Aktifkan Endpoint'}
-                          className={`p-2 rounded-xl transition-all cursor-pointer ${
-                            ep.enabled
-                              ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
-                              : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
-                          }`}
-                        >
-                          <Power className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Footer */}
-        <div className="bg-slate-50 border-t border-slate-200 px-6 py-3 flex justify-end">
+        <div className="bg-slate-50/80 border-t border-slate-100 px-6 py-3.5 flex items-center justify-between gap-3 shrink-0">
+          <p className="text-[11px] text-slate-500 truncate">
+            Konfigurasi server opsional: <code className="font-mono text-slate-700">MCP_SERVERS</code>
+          </p>
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            className="px-4 py-2 bg-[#185ba8] hover:bg-[#134a8a] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0"
           >
             Selesai
           </button>
