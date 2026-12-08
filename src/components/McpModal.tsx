@@ -95,8 +95,11 @@ export const McpModal: React.FC<McpModalProps> = ({ isOpen, onClose }) => {
   const activeCount = endpoints.filter((e) => e.enabled).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-sm flex items-center justify-center p-4">
+      <div
+        data-tour="mcp-modal-card"
+        className="bg-white/98 backdrop-blur-xl rounded-2xl border border-slate-200/80 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.22)] w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh] animate-soft-enter"
+      >
         {/* Modal Header */}
         <div className="bg-[#185ba8] px-6 py-4 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">

@@ -472,6 +472,7 @@ export const ArtifactsPanel: React.FC<ArtifactsPanelProps> = ({
 
   return (
     <div
+      data-tour="artifacts-panel"
       style={
         !isFullscreen
           ? {

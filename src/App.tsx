@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import ChatCenter, { type LiveConnectionError } from './components/ChatCenter';
@@ -10,6 +10,8 @@ import ReminderModal from './components/ReminderModal';
 import ArtifactsPanel, { type ArtifactTab } from './components/ArtifactsPanel';
 import TutorialHighlight, {
   API_KEY_TUTORIAL_STEP_INDEX,
+  type TutorialStepId,
+  type ToolsPreviewMode,
 } from './components/TutorialHighlight';
 import type { QuizData } from './components/QuizRunner';
 import { GeminiLiveService } from './services/geminiLiveService';
@@ -134,6 +136,11 @@ export const App: React.FC = () => {
   const [isServerConfigured, setIsServerConfigured] = useState<boolean | null>(null);
   const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
   const [tutorialInitialStep, setTutorialInitialStep] = useState<number>(0);
+  const [tourForceAccountMenu, setTourForceAccountMenu] = useState<boolean>(false);
+  const [isArtifactsTourPreview, setIsArtifactsTourPreview] = useState<boolean>(false);
+  const preTutorialStateRef = useRef<{ isSidebarOpen: boolean; isArtifactsOpen: boolean } | null>(
+    null
+  );
   const [streamText, setStreamText] = useState<string>('');
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
   const [inputVolume, setInputVolume] = useState<number>(0);
@@ -144,7 +151,7 @@ export const App: React.FC = () => {
   const activeChatIdRef = useRef<string | null>(null);
   activeChatIdRef.current = activeChatId;
 
-  const checkServerConfig = async (): Promise<boolean | null> => {
+  const checkServerConfig = useCallback(async (): Promise<boolean | null> => {
     try {
       const res = await fetch('/api/gemini/config');
       if (!res.ok) return null;
@@ -155,13 +162,86 @@ export const App: React.FC = () => {
     } catch {
       return null;
     }
-  };
+  }, []);
 
   const handleOpenTutorial = (step = 0) => {
+    if (!isTutorialOpen) {
+      preTutorialStateRef.current = {
+        isSidebarOpen,
+        isArtifactsOpen,
+      };
+    }
     checkServerConfig();
     setTutorialInitialStep(step);
     setIsTutorialOpen(true);
   };
+
+  const handleCloseTutorial = useCallback(() => {
+    setIsTutorialOpen(false);
+    setTourForceAccountMenu(false);
+    setIsArtifactsTourPreview(false);
+    setIsLoginModalOpen(false);
+    setIsSettingsModalOpen(false);
+    setIsMcpModalOpen(false);
+    if (preTutorialStateRef.current) {
+      setIsSidebarOpen(preTutorialStateRef.current.isSidebarOpen);
+      setIsArtifactsOpen(preTutorialStateRef.current.isArtifactsOpen);
+      preTutorialStateRef.current = null;
+    }
+  }, []);
+
+  const handleTutorialStepChange = useCallback(
+    (stepId: TutorialStepId, options?: { toolsPreview?: ToolsPreviewMode }) => {
+      // Reset transient overlays before opening the surface for the active step
+      setTourForceAccountMenu(false);
+      setIsLoginModalOpen(false);
+      setIsSettingsModalOpen(false);
+      setIsMcpModalOpen(false);
+      setIsArtifactsTourPreview(false);
+
+      if (stepId === 'composer') {
+        setIsArtifactsOpen(false);
+        return;
+      }
+
+      if (stepId === 'campus-auth') {
+        setIsArtifactsOpen(false);
+        setIsSidebarOpen(true);
+        if (student) {
+          setTourForceAccountMenu(true);
+        } else {
+          setIsLoginModalOpen(true);
+        }
+        return;
+      }
+
+      if (stepId === 'tools-settings') {
+        setIsArtifactsOpen(false);
+        setIsSidebarOpen(true);
+        if (options?.toolsPreview === 'mcp') {
+          setIsMcpModalOpen(true);
+        } else {
+          setIsSettingsModalOpen(true);
+        }
+        return;
+      }
+
+      if (stepId === 'artifacts') {
+        if (typeof window !== 'undefined' && window.innerWidth < 1100) {
+          setIsSidebarOpen(false);
+        }
+        setIsArtifactsTourPreview(true);
+        setIsArtifactsOpen(true);
+        return;
+      }
+
+      if (stepId === 'api-key-guide') {
+        setIsArtifactsOpen(false);
+        checkServerConfig();
+      }
+    },
+    [student, checkServerConfig]
+  );
 
   // Sync activeChatId to GeminiLiveService
   useEffect(() => {
@@ -598,7 +678,7 @@ export const App: React.FC = () => {
         onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
         isBrowserOpen={isArtifactsOpen}
         onToggleBrowser={() => setIsArtifactsOpen(!isArtifactsOpen)}
-        hasActiveSession={Boolean(activeChatId)}
+        hasActiveSession={Boolean(activeChatId || isArtifactsTourPreview)}
         onOpenTutorial={() => handleOpenTutorial(0)}
       />
 
@@ -620,6 +700,7 @@ export const App: React.FC = () => {
           onSelectChat={handleSelectChat}
           onDeleteChat={handleDeleteChat}
           onNewChat={handleNewChat}
+          forceAccountMenuOpen={tourForceAccountMenu}
         />
 
         <ChatCenter
@@ -648,8 +729,11 @@ export const App: React.FC = () => {
 
         {/* Artifacts Workspace Panel (Files & Folders, View/Runner for SPA, Quiz, Browser, Documents) */}
         <ArtifactsPanel
-          isOpen={Boolean(activeChatId && isArtifactsOpen)}
-          onClose={() => setIsArtifactsOpen(false)}
+          isOpen={Boolean((activeChatId || isArtifactsTourPreview) && isArtifactsOpen)}
+          onClose={() => {
+            setIsArtifactsTourPreview(false);
+            setIsArtifactsOpen(false);
+          }}
           activeChatId={activeChatId}
           activeTab={artifactTab}
           onTabChange={setArtifactTab}
@@ -663,7 +747,9 @@ export const App: React.FC = () => {
       <TutorialHighlight
         isOpen={isTutorialOpen}
         initialStep={tutorialInitialStep}
-        onClose={() => setIsTutorialOpen(false)}
+        isLoggedIn={isLoggedIn}
+        onClose={handleCloseTutorial}
+        onStepChange={handleTutorialStepChange}
         onRetryConnect={() => {
           setLiveError(null);
           checkServerConfig();

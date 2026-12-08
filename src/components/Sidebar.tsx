@@ -31,6 +31,7 @@ interface SidebarProps {
   onSelectChat: (chatId: string) => void;
   onDeleteChat: (chatId: string) => void;
   onNewChat: () => void;
+  forceAccountMenuOpen?: boolean;
 }
 
 function groupChatsByDate(chats: DBChat[]) {
@@ -81,8 +82,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectChat,
   onDeleteChat,
   onNewChat,
+  forceAccountMenuOpen = false,
 }) => {
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState<boolean>(false);
+  const effectiveAccountMenuOpen = forceAccountMenuOpen || isAccountMenuOpen;
 
   const groupedChats = groupChatsByDate(chats);
 
@@ -250,8 +253,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ) : (
               <div>
                 {/* Account Popover Menu */}
-                {isAccountMenuOpen && (
-                  <div className="absolute bottom-full left-0 right-0 mb-2 bg-white/98 backdrop-blur-xl rounded-2xl shadow-[0_16px_40px_-12px_rgba(15,23,42,0.18)] border border-slate-200/80 py-1.5 z-50 text-xs animate-soft-enter">
+                {effectiveAccountMenuOpen && (
+                  <div
+                    data-tour="sidebar-auth-popover"
+                    className="absolute bottom-full left-0 right-0 mb-2 bg-white/98 backdrop-blur-xl rounded-2xl shadow-[0_16px_40px_-12px_rgba(15,23,42,0.18)] border border-slate-200/80 py-1.5 z-50 text-xs animate-soft-enter"
+                  >
                     <div className="px-3.5 py-2.5 border-b border-slate-100">
                       <p className="font-semibold text-slate-900 truncate">{displayName}</p>
                       <p className="text-[11px] text-slate-500 truncate mt-0.5">
@@ -330,7 +336,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={() => setIsAccountMenuOpen(!isAccountMenuOpen)}
                   className={`w-full flex items-center justify-between p-2 rounded-xl cursor-pointer transition-colors border ${
-                    isAccountMenuOpen
+                    effectiveAccountMenuOpen
                       ? 'bg-[#185ba8]/[0.06] border-[#185ba8]/25'
                       : 'bg-white/90 hover:bg-white border-slate-200/80'
                   }`}
@@ -349,7 +355,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   <ChevronUp
                     className={`w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0 ${
-                      isAccountMenuOpen ? 'rotate-180' : ''
+                      effectiveAccountMenuOpen ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
