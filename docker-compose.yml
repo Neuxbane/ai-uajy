@@ -1,0 +1,21 @@
+services:
+  ai-uajy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-uajy
+    restart: unless-stopped
+    expose:
+      - "5173"
+    networks:
+      uajy_net:
+        ipv4_address: 10.1.10.10
+
+networks:
+  uajy_net:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 10.1.10.0/24
+          gateway: 10.1.10.1
