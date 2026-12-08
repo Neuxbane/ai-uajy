@@ -8,6 +8,7 @@ services:
     environment:
       - PORT=5173
       - NODE_ENV=production
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
     expose:
       - "5173"
     networks:

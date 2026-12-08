@@ -20,6 +20,7 @@ async function startServer() {
   app.get('/api/gemini/config', (_req, res) => {
     res.json({
       model: LIVE_MODEL_NAME,
+      configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     });
   });
 

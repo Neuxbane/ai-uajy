@@ -34,11 +34,18 @@ interface LiveServerMessagePayload {
   };
 }
 
+export type LiveErrorCode =
+  | 'MISSING_API_KEY'
+  | 'AUTH_ERROR'
+  | 'QUOTA_ERROR'
+  | 'CONNECTION_ERROR'
+  | 'MIC_ERROR';
+
 interface ProxyServerEvent {
   type: 'open' | 'serverMessage' | 'error' | 'close';
   message?: LiveServerMessagePayload | string;
+  code?: LiveErrorCode | number;
   reason?: string;
-  code?: number;
 }
 
 export type LiveAssistantStatus =
@@ -75,7 +82,7 @@ export interface LiveAssistantCallbacks {
   onStreamChunk?: (accumulatedText: string) => void;
   onInputVolume?: (vol: number) => void;
   onOutputVolume?: (vol: number) => void;
-  onError: (errMsg: string) => void;
+  onError: (errMsg: string, code?: LiveErrorCode) => void;
   onOpenAssistedBrowser?: (url: string, title?: string) => void;
   onGetCurrentBrowserUrl?: () => string | undefined;
   onRenderCanvasApp?: (app: { title: string; code: string }) => void;
@@ -448,6 +455,7 @@ ${scheduleLines}`;
     if (this.isConnected() || this.isConnecting) return;
     this.isConnecting = true;
     this.callbacks.onStatusChange('connecting');
+    let errorAlreadyReported = false;
 
     try {
       this.player = new GeminiAudioPlayer((vol) => {
@@ -605,7 +613,9 @@ ${studentStatusText}
               typeof payload.message === 'string'
                 ? payload.message
                 : 'Koneksi Gemini Live mengalami gangguan';
-            this.callbacks.onError(msg);
+            const errCode = typeof payload.code === 'string' ? payload.code : 'CONNECTION_ERROR';
+            errorAlreadyReported = true;
+            this.callbacks.onError(msg, errCode);
             this.disconnect();
             finishReject(new Error(msg));
           } else if (payload.type === 'close') {
@@ -616,7 +626,10 @@ ${studentStatusText}
 
         ws.onerror = () => {
           const msg = 'Koneksi WebSocket ke server Gemini Live mengalami gangguan';
-          this.callbacks.onError(msg);
+          if (!errorAlreadyReported) {
+            errorAlreadyReported = true;
+            this.callbacks.onError(msg, 'CONNECTION_ERROR');
+          }
           this.disconnect();
           finishReject(new Error(msg));
         };
@@ -632,7 +645,9 @@ ${studentStatusText}
       this.isConnecting = false;
       this.isSessionOpen = false;
       const msg = err instanceof Error ? err.message : String(err);
-      this.callbacks.onError(`Gagal terhubung ke Gemini Live: ${msg}`);
+      if (!errorAlreadyReported) {
+        this.callbacks.onError(msg, 'CONNECTION_ERROR');
+      }
       this.callbacks.onStatusChange('disconnected');
     }
   }
@@ -666,7 +681,10 @@ ${studentStatusText}
       this.callbacks.onStatusChange('listening');
     } catch (err: unknown) {
       console.warn('Microphone access denied or error:', err);
-      this.callbacks.onError('Akses mikrofon tidak dapat dibuka. Anda tetap dapat mengirimkan pesan teks.');
+      this.callbacks.onError(
+        'Akses mikrofon tidak dapat dibuka. Anda tetap dapat mengirimkan pesan teks.',
+        'MIC_ERROR'
+      );
       this.isMicMuted = true;
       this.callbacks.onStatusChange('connected');
     }
@@ -1458,7 +1476,7 @@ ${studentStatusText}
 
   public sendTextPrompt(text: string): void {
     if (!this.isConnected()) {
-      this.callbacks.onError('Belum terhubung ke Gemini Live WebSocket');
+      this.callbacks.onError('Belum terhubung ke server Gemini Live.', 'CONNECTION_ERROR');
       return;
     }
 

@@ -313,10 +313,19 @@ export function attachGeminiLiveWebSocket(httpServer: http.Server): WebSocketSer
             }
           } catch (err: unknown) {
             const errMsg = err instanceof Error ? err.message : String(err);
+            let errorCode = 'CONNECTION_ERROR';
+            if (errMsg.includes('GEMINI_API_KEY')) {
+              errorCode = 'MISSING_API_KEY';
+            } else if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED') || errMsg.includes('403')) {
+              errorCode = 'AUTH_ERROR';
+            } else if (errMsg.includes('RESOURCE_EXHAUSTED') || errMsg.includes('429')) {
+              errorCode = 'QUOTA_ERROR';
+            }
             console.error('[Gemini Live Proxy] Failed to connect:', errMsg);
             sendJson({
               type: 'error',
-              message: `Gagal terhubung ke Gemini Live: ${errMsg}`,
+              code: errorCode,
+              message: errMsg,
             });
             cleanup();
             if (clientWs.readyState === WebSocket.OPEN) {

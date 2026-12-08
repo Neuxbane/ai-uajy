@@ -1,23 +1,84 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
-import ChatCenter from './components/ChatCenter';
+import ChatCenter, { type LiveConnectionError } from './components/ChatCenter';
 import LoginModal from './components/LoginModal';
 import SettingsModal from './components/SettingsModal';
 import ScheduleModal from './components/ScheduleModal';
 import McpModal from './components/McpModal';
 import ReminderModal from './components/ReminderModal';
 import ArtifactsPanel, { type ArtifactTab } from './components/ArtifactsPanel';
+import TutorialHighlight, {
+  API_KEY_TUTORIAL_STEP_INDEX,
+} from './components/TutorialHighlight';
 import type { QuizData } from './components/QuizRunner';
 import { GeminiLiveService } from './services/geminiLiveService';
 import type {
   ConversationTurn,
   LiveAssistantStatus,
+  LiveErrorCode,
   StudentContext,
 } from './services/geminiLiveService';
 import { chatDB, type DBChat, type DBFile } from './services/db';
 import { matchCoursesToSchedule } from './services/scheduleMatcher';
 import { fileStorage } from './services/fileStorageService';
+
+function formatLiveError(rawMsg: string, code?: LiveErrorCode): LiveConnectionError {
+  const lower = rawMsg.toLowerCase();
+
+  if (code === 'MISSING_API_KEY' || lower.includes('gemini_api_key')) {
+    return {
+      code: 'MISSING_API_KEY',
+      title: 'Kunci API Gemini Server Belum Terpasang',
+      message:
+        'Server belum menemukan konfigurasi GEMINI_API_KEY. Buka panduan singkat untuk membuat kunci di Google AI Studio dan memasangnya di Settings > Secrets atau file .env server.',
+      timestamp: Date.now(),
+    };
+  }
+
+  if (
+    code === 'AUTH_ERROR' ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('403')
+  ) {
+    return {
+      code: 'AUTH_ERROR',
+      title: 'Kunci API Gemini Tidak Valid',
+      message:
+        'Server menolak autentikasi Gemini API. Periksa kembali nilai GEMINI_API_KEY pada Settings > Secrets atau konfigurasi environment server Anda.',
+      timestamp: Date.now(),
+    };
+  }
+
+  if (code === 'QUOTA_ERROR' || lower.includes('resource_exhausted') || lower.includes('429')) {
+    return {
+      code: 'QUOTA_ERROR',
+      title: 'Batas Kuota Gemini API Tercapai',
+      message:
+        'Kuota permintaan API sedang penuh. Tunggu beberapa saat lalu hubungkan ulang, atau gunakan kunci API dengan kuota aktif di Settings > Secrets.',
+      timestamp: Date.now(),
+    };
+  }
+
+  if (code === 'MIC_ERROR') {
+    return {
+      code: 'MIC_ERROR',
+      title: 'Akses Mikrofon Tidak Tersedia',
+      message: rawMsg,
+      timestamp: Date.now(),
+    };
+  }
+
+  return {
+    code: 'CONNECTION_ERROR',
+    title: 'Koneksi Gemini Live Terputus',
+    message:
+      rawMsg ||
+      'Tidak dapat terhubung ke layanan Gemini Live server. Pastikan server berjalan dan coba hubungkan ulang.',
+    timestamp: Date.now(),
+  };
+}
 
 export const App: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
@@ -69,6 +130,10 @@ export const App: React.FC = () => {
   // Gemini Live AI state
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [liveStatus, setLiveStatus] = useState<LiveAssistantStatus>('disconnected');
+  const [liveError, setLiveError] = useState<LiveConnectionError | null>(null);
+  const [isServerConfigured, setIsServerConfigured] = useState<boolean | null>(null);
+  const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
+  const [tutorialInitialStep, setTutorialInitialStep] = useState<number>(0);
   const [streamText, setStreamText] = useState<string>('');
   const [isMicActive, setIsMicActive] = useState<boolean>(false);
   const [inputVolume, setInputVolume] = useState<number>(0);
@@ -78,6 +143,25 @@ export const App: React.FC = () => {
   const liveServiceRef = useRef<GeminiLiveService | null>(null);
   const activeChatIdRef = useRef<string | null>(null);
   activeChatIdRef.current = activeChatId;
+
+  const checkServerConfig = async (): Promise<boolean | null> => {
+    try {
+      const res = await fetch('/api/gemini/config');
+      if (!res.ok) return null;
+      const data = (await res.json()) as { configured?: boolean };
+      const configured = Boolean(data.configured);
+      setIsServerConfigured(configured);
+      return configured;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleOpenTutorial = (step = 0) => {
+    checkServerConfig();
+    setTutorialInitialStep(step);
+    setIsTutorialOpen(true);
+  };
 
   // Sync activeChatId to GeminiLiveService
   useEffect(() => {
@@ -146,7 +230,10 @@ export const App: React.FC = () => {
     const service = new GeminiLiveService({
       onStatusChange: (status) => {
         setLiveStatus(status);
-        if (status === 'listening') {
+        if (status === 'connected') {
+          setLiveError(null);
+          setIsServerConfigured(true);
+        } else if (status === 'listening') {
           setIsMicActive(true);
         } else if (status === 'disconnected') {
           setIsMicActive(false);
@@ -182,8 +269,22 @@ export const App: React.FC = () => {
       onOutputVolume: (vol) => {
         setOutputVolume(vol);
       },
-      onError: (err) => {
-        console.warn('[Gemini Live Error]:', err);
+      onError: (err, code) => {
+        const formatted = formatLiveError(err, code);
+        if (formatted.code === 'MISSING_API_KEY') {
+          setIsServerConfigured(false);
+        }
+        setLiveError((prev) => {
+          // Keep the more specific API key setup guidance instead of replacing it with a generic disconnect notice
+          if (
+            prev &&
+            (prev.code === 'MISSING_API_KEY' || prev.code === 'AUTH_ERROR') &&
+            formatted.code === 'CONNECTION_ERROR'
+          ) {
+            return prev;
+          }
+          return formatted;
+        });
       },
       onOpenAssistedBrowser: (url) => {
         handleOpenBrowser(url);
@@ -221,6 +322,7 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
+    checkServerConfig();
     initGeminiLive();
     return () => {
       liveServiceRef.current?.disconnect();
@@ -489,12 +591,15 @@ export const App: React.FC = () => {
   const isLoggedIn = !!student;
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-100 overflow-hidden font-sans">
-      {/* Official Header with Artifacts button (only available when active session exists) */}
+    <div className="h-screen w-screen flex flex-col bg-[#f7f9fc] overflow-hidden font-sans text-slate-900">
+      {/* Frosted Header with Sidebar Toggle, Panduan Guide, and Artifacts Toggle */}
       <Header
+        isSidebarOpen={isSidebarOpen}
+        onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
         isBrowserOpen={isArtifactsOpen}
         onToggleBrowser={() => setIsArtifactsOpen(!isArtifactsOpen)}
         hasActiveSession={Boolean(activeChatId)}
+        onOpenTutorial={() => handleOpenTutorial(0)}
       />
 
       {/* Main Workspace Layout (Sidebar + ChatCenter + Artifacts Workspace) */}
@@ -522,6 +627,15 @@ export const App: React.FC = () => {
           student={student}
           turns={turns}
           liveStatus={liveStatus}
+          liveError={liveError}
+          onDismissError={() => setLiveError(null)}
+          onRetryConnect={() => {
+            setLiveError(null);
+            checkServerConfig();
+            initGeminiLive(currentVoice);
+          }}
+          onOpenApiKeyGuide={() => handleOpenTutorial(API_KEY_TUTORIAL_STEP_INDEX)}
+          onOpenTutorial={() => handleOpenTutorial(0)}
           streamText={streamText}
           isMicActive={isMicActive}
           onToggleMic={handleToggleMic}
@@ -545,6 +659,19 @@ export const App: React.FC = () => {
         />
       </div>
 
+      {/* Interactive Spotlight Tutorial & Server API Key Guide */}
+      <TutorialHighlight
+        isOpen={isTutorialOpen}
+        initialStep={tutorialInitialStep}
+        onClose={() => setIsTutorialOpen(false)}
+        onRetryConnect={() => {
+          setLiveError(null);
+          checkServerConfig();
+          initGeminiLive(currentVoice);
+        }}
+        isServerConfigured={isServerConfigured}
+      />
+
       {/* Login Modal (Authenticates with Kuliah, SIKMA, and SIAKAD APIs) */}
       <LoginModal
         isOpen={isLoginModalOpen}
@@ -557,6 +684,7 @@ export const App: React.FC = () => {
         isOpen={isSettingsModalOpen}
         onClose={() => setIsSettingsModalOpen(false)}
         onSaveAndReconnect={handleSaveSettingsAndReconnect}
+        onOpenApiKeyGuide={() => handleOpenTutorial(API_KEY_TUTORIAL_STEP_INDEX)}
         currentVoice={currentVoice}
       />
 
